@@ -738,7 +738,17 @@ function __aetherResetData() {
   var initObj = (typeof __aetherInitData === 'function') ? (__aetherInitData() || {}) : {};
   __aetherData = Object.assign({}, initObj, {
     me: __partyState.me, job: __partyState.job, role: __partyState.role,
-    party: __aetherMakePartyObj(__partyState.members)
+    lang: 'en', parserLang: 'en', displayLang: 'en',
+    options: { Debug: false, DisplayLanguage: 'en', AlertsLanguage: 'en', TimelineLanguage: 'en', ParserLanguage: 'en' },
+    triggerSetConfig: {},
+    party: __aetherMakePartyObj(__partyState.members),
+    ShortName: function(name) { return (name || '').split(' ')[0]; },
+    CanCleanse: function() { return __aetherData.role === 'healer' || __aetherData.job === 'BRD'; },
+    CanStun: function() { return __aetherData.role === 'tank' || __aetherData.role === 'dps'; },
+    CanSilence: function() { return __aetherData.role === 'tank' || ['BRD','MCH','DNC'].indexOf(__aetherData.job) !== -1; },
+    CanFeint: function() { return ['MNK','DRG','NIN','SAM','RPR','VPR'].indexOf(__aetherData.job) !== -1; },
+    CanAddle: function() { return ['BLM','SMN','RDM','PCT','BLU'].indexOf(__aetherData.job) !== -1; },
+    StopCombat: function() {}
   });
 }
 

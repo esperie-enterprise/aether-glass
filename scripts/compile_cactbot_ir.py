@@ -1203,6 +1203,9 @@ def compile_zone_file(
     if not compiled_triggers and not js_triggers and not timeline_entries:
         return None
 
+    merge_upstream = bool(re.search(r"\bmergeWithUpstream\s*:\s*true\b", text))
+    override_tl = bool(re.search(r"\boverrideTimelineFile\s*:\s*true\b", text))
+
     result: Dict[str, Any] = {
         "zoneId": zone_id,
         "zoneName": zone_name,
@@ -1217,7 +1220,69 @@ def compile_zone_file(
     }
     if js_preamble:
         result["jsPreamble"] = js_preamble
+    if merge_upstream:
+        result["_mergeWithUpstream"] = True
+    if override_tl:
+        result["_overrideTimelineFile"] = True
     return result
+
+
+def merge_zone_ir(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Merge an additive overlay zone (mergeWithUpstream: true) onto an existing base zone.
+    Preserves all upstream triggers, preamble/initData, and timeline unless explicitly overridden by ID or timelineFile.
+    Safe and idempotent when the same overlay is loaded from both bundled and user directories.
+    """
+    overlay_ids = {t["id"] for t in overlay.get("triggers", [])} | {
+        t["id"] for t in overlay.get("jsTriggers", [])
+    }
+    merged_triggers = [t for t in base.get("triggers", []) if t["id"] not in overlay_ids] + list(
+        overlay.get("triggers", [])
+    )
+    merged_js = [t for t in base.get("jsTriggers", []) if t["id"] not in overlay_ids] + list(
+        overlay.get("jsTriggers", [])
+    )
+
+    base_pre = base.get("jsPreamble") or ""
+    over_pre = overlay.get("jsPreamble") or ""
+    if base_pre and over_pre:
+        merged_pre = base_pre if over_pre in base_pre else f"{base_pre}\n{over_pre}"
+    else:
+        merged_pre = base_pre or over_pre
+
+    use_overlay_tl = bool(overlay.get("timeline")) and (
+        overlay.get("_overrideTimelineFile") or not base.get("timeline")
+    )
+    merged_tl = overlay["timeline"] if use_overlay_tl else base.get("timeline", [])
+
+    base_src = base.get("source", "")
+    over_src = overlay.get("source", "")
+    merged_src = base_src if (not over_src or over_src in base_src.split("+")) else f"{base_src}+{over_src}"
+
+    merged: Dict[str, Any] = {
+        "zoneId": base["zoneId"],
+        "zoneName": base.get("zoneName") or overlay.get("zoneName", ""),
+        "source": merged_src,
+        "totalTriggers": len(merged_triggers) + len(merged_js),
+        "compiledTriggers": len(merged_triggers),
+        "jsTriggerCount": len(merged_js),
+        "hasComplexTriggers": bool(base.get("hasComplexTriggers") or overlay.get("hasComplexTriggers")),
+        "triggers": merged_triggers,
+        "jsTriggers": merged_js,
+        "timeline": merged_tl,
+    }
+    if merged_pre:
+        merged["jsPreamble"] = merged_pre
+    return merged
+
+
+def apply_zone_entry(zones_by_id: Dict[int, Dict[str, Any]], z: Dict[str, Any]) -> None:
+    zid = z["zoneId"]
+    if z.get("_mergeWithUpstream") and zid in zones_by_id:
+        zones_by_id[zid] = merge_zone_ir(zones_by_id[zid], z)
+    else:
+        cleaned = {k: v for k, v in z.items() if not k.startswith("_")}
+        zones_by_id[zid] = cleaned
 
 
 def main() -> int:
@@ -1289,7 +1354,7 @@ def main() -> int:
         for js_path in sorted(bundled_dir.glob("*.js")):
             z = compile_zone_file(js_path, zone_map, "aether_bundled")
             if z:
-                zones_by_id[z["zoneId"]] = z
+                apply_zone_entry(zones_by_id, z)
 
     # 3. Scan user's local IINACT/ACT cactbot_user/raidboss/ (highest precedence)
     user_dir = Path(args.user_dir) if args.user_dir else None
@@ -1297,7 +1362,7 @@ def main() -> int:
         for js_path in sorted(user_dir.glob("*.js")):
             z = compile_zone_file(js_path, zone_map, "cactbot_user")
             if z:
-                zones_by_id[z["zoneId"]] = z
+                apply_zone_entry(zones_by_id, z)
 
     zones_list = sorted(zones_by_id.values(), key=lambda z: z["zoneId"])
     generated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
