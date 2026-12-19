@@ -25,7 +25,19 @@ struct ZoneIR: Decodable, Sendable {
     let jsPreamble: String?
     let triggers: [TriggerIR]?
     let jsTriggers: [JSTriggerIR]?
+    let timelineTriggers: [TimelineTriggerIR]?
     let timeline: [TimelineEntryIR]?
+}
+
+struct TimelineTriggerIR: Decodable, Sendable {
+    let id: String
+    let regex: String
+    let beforeSeconds: Double?
+    let suppressSeconds: Double?
+    let level: String
+    let text: String
+    let tts: String?
+    let durationSeconds: Double?
 }
 
 struct TriggerIR: Decodable, Sendable {
@@ -166,12 +178,24 @@ private struct CompiledTimelineEntry {
     let isHidden: Bool
 }
 
+private struct CompiledTimelineTrigger {
+    let id: String
+    let regex: NSRegularExpression
+    let beforeSeconds: Double
+    let suppressSeconds: Double
+    let level: HudAlertLevel
+    let text: String
+    let tts: String?
+    let durationSeconds: Double
+}
+
 private struct CompiledZone {
     let zoneId: Int
     let zoneName: String
     let hasComplexTriggers: Bool
     let triggersByType: [String: [CompiledTrigger]]
     let jsTriggersByType: [String: [CompiledJSTrigger]]
+    let timelineTriggers: [CompiledTimelineTrigger]
     let timeline: [CompiledTimelineEntry]
 }
 
@@ -195,6 +219,8 @@ final class NativeEngine {
     private var primaryPlayerName: String?
     private var partyMembers: [PartyMemberInfo] = []
     private var suppressUntil: [String: Double] = [:]
+    private var firedTimelineTriggers: Set<String> = []
+    private var timelineTriggerTimer: Timer?
     private var pendingJSTriggers: [(fireAt: Double, token: Int)] = []
     private var fightGeneration: Int = 0
     private var timelineActive = false
@@ -384,12 +410,27 @@ final class NativeEngine {
             )
         }
 
+        let tlTrigs: [CompiledTimelineTrigger] = (z.timelineTriggers ?? []).compactMap { tt in
+            guard let re = try? NSRegularExpression(pattern: tt.regex) else { return nil }
+            return CompiledTimelineTrigger(
+                id: tt.id,
+                regex: re,
+                beforeSeconds: tt.beforeSeconds ?? 4.0,
+                suppressSeconds: tt.suppressSeconds ?? 0.0,
+                level: HudAlertLevel(rawValue: tt.level) ?? .info,
+                text: tt.text,
+                tts: tt.tts,
+                durationSeconds: tt.durationSeconds ?? 4.0
+            )
+        }
+
         return CompiledZone(
             zoneId: z.zoneId,
             zoneName: z.zoneName,
             hasComplexTriggers: z.hasComplexTriggers ?? false,
             triggersByType: buckets,
             jsTriggersByType: jsBuckets,
+            timelineTriggers: tlTrigs,
             timeline: tl
         )
     }
@@ -398,11 +439,52 @@ final class NativeEngine {
         fightGeneration &+= 1
         pendingJSTriggers.removeAll()
         suppressUntil.removeAll()
+        firedTimelineTriggers.removeAll()
+        timelineTriggerTimer?.invalidate()
+        timelineTriggerTimer = nil
         timelineActive = false
         timelineElapsed = 0.0
         timelineAnchorWall = 0.0
         jscRunner.updateInCombat(false)
         jscRunner.resetFightData()
+    }
+
+    func evaluateTimelineTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
+        guard timelineActive, let zone = activeZone, !zone.timelineTriggers.isEmpty else { return }
+        let elapsed = currentElapsed(nowSecs: nowSecs)
+        for tt in zone.timelineTriggers {
+            for entry in zone.timeline where !entry.isHidden && !entry.label.isEmpty {
+                let remaining = entry.time - elapsed
+                if remaining > tt.beforeSeconds || remaining < -0.75 { continue }
+                let range = NSRange(entry.label.startIndex..., in: entry.label)
+                guard tt.regex.firstMatch(in: entry.label, range: range) != nil else { continue }
+                let fireKey = "\(tt.id)@\(Int((entry.time * 10.0).rounded()))"
+                if firedTimelineTriggers.contains(fireKey) { continue }
+                if let until = suppressUntil[tt.id], nowSecs < until { continue }
+                firedTimelineTriggers.insert(fireKey)
+                if tt.suppressSeconds > 0 {
+                    suppressUntil[tt.id] = nowSecs + tt.suppressSeconds
+                }
+                let payload = HudAlertPayload(
+                    id: tt.id,
+                    level: tt.level,
+                    text: tt.text,
+                    tts: tt.tts,
+                    ttlSeconds: tt.durationSeconds,
+                    delaySeconds: 0.0
+                )
+                onEvent?(.alert(payload))
+            }
+        }
+    }
+
+    private func ensureTimelineTriggerTimer() {
+        guard timelineTriggerTimer == nil, let zone = activeZone, !zone.timelineTriggers.isEmpty else { return }
+        timelineTriggerTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.evaluateTimelineTriggers()
+            }
+        }
     }
 
     func flushPendingJSTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
@@ -718,6 +800,10 @@ final class NativeEngine {
             timelineAnchorWall = nowSecs
             let bars = collectUpcomingBars(zone.timeline, elapsed: newT)
             onEvent?(.timeline(active: true, elapsed: newT, anchorWallTime: Date(timeIntervalSince1970: nowSecs), bars: bars))
+            ensureTimelineTriggerTimer()
+        }
+        if timelineActive {
+            evaluateTimelineTriggers(nowSecs: nowSecs)
         }
     }
 

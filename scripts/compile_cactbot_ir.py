@@ -288,9 +288,9 @@ def parse_timeline_file(txt_path: Path) -> List[Dict[str, Any]]:
     return entries
 
 
-def extract_trigger_objects(source_text: str) -> List[str]:
-    """Extracts top-level `{ ... }` objects inside `triggers: [ ... ]`."""
-    m = re.search(r"\btriggers\s*:\s*\[", source_text)
+def extract_trigger_objects(source_text: str, array_key: str = "triggers") -> List[str]:
+    """Extracts top-level `{ ... }` objects inside `<array_key>: [ ... ]`."""
+    m = re.search(rf"\b{re.escape(array_key)}\s*:\s*\[", source_text)
     if not m:
         return []
     i = m.end()
@@ -827,7 +827,17 @@ def extract_js_preamble_and_init(source_text: str) -> Optional[str]:
         header = source_text[: m_ts.start()].strip()
         # Unwrap outer IIFE `(() => { ...` or `(function() { ...` used in cactbot_user files
         header = re.sub(r"^(?://[^\n]*\n|\s)*\(\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{\s*", "", header)
-        # Avoid redeclaring runtime shim `callOverlayHandler`
+        # Avoid redeclaring runtime shim `UnreachableCode` or shadowing real `callOverlayHandler`
+        header = re.sub(
+            r"\bclass\s+UnreachableCode\b[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}",
+            "",
+            header,
+        )
+        header = re.sub(
+            r"\b(?:const|let|var)\s+callOverlayHandler\s*=\s*\([^)]*\)\s*=>\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*;?",
+            "",
+            header,
+        )
         header = re.sub(r"\bconst\s+callOverlayHandler\s*=", "var callOverlayHandler =", header)
         if header:
             cleaned_header = strip_typescript(header).strip()
@@ -1148,6 +1158,95 @@ def compile_trigger_block(
     return compiled, None
 
 
+def compile_timeline_trigger_block(block: str) -> Optional[Dict[str, Any]]:
+    """Compiles a `timelineTriggers` entry (`regex`, `beforeSeconds`, `response`/text)."""
+    m_id = re.search(r"\bid\s*:\s*(?:'((?:\\.|[^'\\])+)'|\"((?:\\.|[^\"\\])+)\")", block)
+    if not m_id:
+        return None
+    raw_id = m_id.group(1) if m_id.group(1) is not None else m_id.group(2)
+    trig_id = raw_id.replace("\\'", "'").replace('\\"', '"')
+
+    if re.search(r"\bcondition\s*:\s*false\b", block):
+        return None
+
+    m_re = re.search(r"\bregex\s*:\s*/((?:\\/|[^/\n])+)/([a-z]*)", block)
+    if not m_re:
+        return None
+    pattern = m_re.group(1)
+    flags = m_re.group(2)
+    if "i" in flags:
+        pattern = f"(?i){pattern}"
+
+    before_sec = 4.0
+    m_bef = re.search(r"\bbeforeSeconds\s*:\s*(\d+(?:\.\d+)?)", block)
+    if m_bef:
+        before_sec = float(m_bef.group(1))
+
+    suppress = 0.0
+    m_sup = re.search(r"\bsuppressSeconds\s*:\s*(\d+(?:\.\d+)?)", block)
+    if m_sup:
+        suppress = float(m_sup.group(1))
+
+    duration = 4.0
+    m_dur = re.search(r"\bdurationSeconds\s*:\s*(\d+(?:\.\d+)?)", block)
+    if m_dur:
+        duration = float(m_dur.group(1))
+
+    level: Optional[str] = None
+    text: Optional[str] = None
+    m_resp = re.search(r"\bresponse\s*:\s*Responses\.([A-Za-z0-9_]+)\s*\(\s*(?:['\"]([a-z]+)['\"])?\s*\)", block)
+    if m_resp and m_resp.group(1) in RESPONSES_MAP:
+        default_lvl, default_txt = RESPONSES_MAP[m_resp.group(1)]
+        level = m_resp.group(2) if m_resp.group(2) in ("alarm", "alert", "info") else default_lvl
+        text = default_txt
+    else:
+        for lvl_key, lvl_name in [("alarmText", "alarm"), ("alertText", "alert"), ("infoText", "info")]:
+            m_fn = re.search(rf"\b{lvl_key}\s*:\s*([^,\n]+)", block)
+            if not m_fn:
+                continue
+            rhs = m_fn.group(1).strip()
+            m_out = re.search(r"output\.([A-Za-z0-9_]+)!?\s*\(\s*\)", rhs)
+            if m_out:
+                key_name = m_out.group(1)
+                m_os = re.search(
+                    rf"\b{re.escape(key_name)}\s*:\s*\{{\s*en\s*:\s*(?:'((?:\\.|[^'\\])+)'|\"((?:\\.|[^\"\\])+)\")",
+                    block,
+                    re.DOTALL,
+                )
+                if m_os:
+                    level = lvl_name
+                    raw_en = m_os.group(1) if m_os.group(1) is not None else m_os.group(2)
+                    text = raw_en.replace("\\'", "'").replace('\\"', '"')
+                    break
+                m_os_ref = re.search(
+                    rf"\b{re.escape(key_name)}\s*:\s*Outputs\.([A-Za-z0-9_]+)",
+                    block,
+                )
+                if m_os_ref and m_os_ref.group(1) in RESPONSES_MAP:
+                    level = lvl_name
+                    text = RESPONSES_MAP[m_os_ref.group(1)][1]
+                    break
+            m_lit = re.match(r"^['\"]([^'\"]+)['\"]$", rhs)
+            if m_lit:
+                level = lvl_name
+                text = m_lit.group(1)
+                break
+
+    if not level or not text:
+        return None
+
+    return {
+        "id": trig_id,
+        "regex": pattern,
+        "beforeSeconds": before_sec,
+        "suppressSeconds": suppress,
+        "level": level,
+        "text": text,
+        "tts": text,
+        "durationSeconds": duration,
+    }
+
+
 def compile_zone_file(
     code_path: Path,
     zone_map: Dict[str, int],
@@ -1202,7 +1301,15 @@ def compile_zone_file(
         else:
             unsupported_count += 1
 
-    if not compiled_triggers and not js_triggers and not timeline_entries:
+    # Compile timelineTriggers (fires `beforeSeconds` ahead of matching timeline bars)
+    tl_blocks = extract_trigger_objects(text, "timelineTriggers")
+    compiled_tl_triggers: List[Dict[str, Any]] = []
+    for tblk in tl_blocks:
+        ttrig = compile_timeline_trigger_block(tblk)
+        if ttrig:
+            compiled_tl_triggers.append(ttrig)
+
+    if not compiled_triggers and not js_triggers and not compiled_tl_triggers and not timeline_entries:
         return None
 
     merge_upstream = bool(re.search(r"\bmergeWithUpstream\s*:\s*true\b", text))
@@ -1220,6 +1327,8 @@ def compile_zone_file(
         "jsTriggers": js_triggers,
         "timeline": timeline_entries,
     }
+    if compiled_tl_triggers:
+        result["timelineTriggers"] = compiled_tl_triggers
     if js_preamble:
         result["jsPreamble"] = js_preamble
     if merge_upstream:
@@ -1232,7 +1341,7 @@ def compile_zone_file(
 def merge_zone_ir(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
     """
     Merge an additive overlay zone (mergeWithUpstream: true) onto an existing base zone.
-    Preserves all upstream triggers, preamble/initData, and timeline unless explicitly overridden by ID or timelineFile.
+    Preserves all upstream triggers, timelineTriggers, preamble/initData, and timeline unless explicitly overridden by ID or timelineFile.
     Safe and idempotent when the same overlay is loaded from both bundled and user directories.
     """
     overlay_ids = {t["id"] for t in overlay.get("triggers", [])} | {
@@ -1244,6 +1353,11 @@ def merge_zone_ir(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, An
     merged_js = [t for t in base.get("jsTriggers", []) if t["id"] not in overlay_ids] + list(
         overlay.get("jsTriggers", [])
     )
+
+    overlay_tl_ids = {t["id"] for t in overlay.get("timelineTriggers", [])}
+    merged_tl_triggers = [
+        t for t in base.get("timelineTriggers", []) if t["id"] not in overlay_tl_ids
+    ] + list(overlay.get("timelineTriggers", []))
 
     base_pre = base.get("jsPreamble") or ""
     over_pre = overlay.get("jsPreamble") or ""
@@ -1273,6 +1387,8 @@ def merge_zone_ir(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, An
         "jsTriggers": merged_js,
         "timeline": merged_tl,
     }
+    if merged_tl_triggers:
+        merged["timelineTriggers"] = merged_tl_triggers
     if merged_pre:
         merged["jsPreamble"] = merged_pre
     return merged

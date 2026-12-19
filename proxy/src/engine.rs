@@ -51,7 +51,26 @@ pub struct ZoneIR {
     #[serde(default)]
     pub js_triggers: Vec<JsTriggerIR>,
     #[serde(default)]
+    pub timeline_triggers: Vec<TimelineTriggerIR>,
+    #[serde(default)]
     pub timeline: Vec<TimelineEntryIR>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineTriggerIR {
+    pub id: String,
+    pub regex: String,
+    #[serde(default = "default_duration")]
+    pub before_seconds: f64,
+    #[serde(default)]
+    pub suppress_seconds: f64,
+    pub level: String,
+    pub text: String,
+    #[serde(default)]
+    pub tts: Option<String>,
+    #[serde(default = "default_duration")]
+    pub duration_seconds: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,12 +283,24 @@ struct CompiledTimelineEntry {
     is_hidden: bool,
 }
 
+struct CompiledTimelineTrigger {
+    id: String,
+    regex: Regex,
+    before_seconds: f64,
+    suppress_seconds: f64,
+    level: String,
+    text: String,
+    tts: Option<String>,
+    duration_seconds: f64,
+}
+
 struct CompiledZone {
     zone_name: String,
     has_complex_triggers: bool,
     triggers_by_type: HashMap<String, Vec<CompiledTrigger>>,
     #[cfg(feature = "js")]
     js_triggers_by_type: HashMap<String, Vec<CompiledJsTrigger>>,
+    timeline_triggers: Vec<CompiledTimelineTrigger>,
     timeline: Vec<CompiledTimelineEntry>,
 }
 
@@ -292,6 +323,7 @@ pub struct AetherEngine {
     primary_player_role: String,
     party_members: Vec<PartyMember>,
     suppress_until: HashMap<String, f64>,
+    fired_timeline_triggers: HashSet<String>,
     #[cfg(feature = "js")]
     pending_js_triggers: Vec<(f64, u64)>,
     timeline_active: bool,
@@ -319,6 +351,7 @@ impl AetherEngine {
             primary_player_role: "dps".to_string(),
             party_members: Vec::new(),
             suppress_until: HashMap::new(),
+            fired_timeline_triggers: HashSet::new(),
             #[cfg(feature = "js")]
             pending_js_triggers: Vec::new(),
             timeline_active: false,
@@ -509,18 +542,38 @@ impl AetherEngine {
             })
             .collect();
 
+        let timeline_triggers: Vec<CompiledTimelineTrigger> = z
+            .timeline_triggers
+            .iter()
+            .filter_map(|tt| {
+                let re = Regex::new(&tt.regex).ok()?;
+                Some(CompiledTimelineTrigger {
+                    id: tt.id.clone(),
+                    regex: re,
+                    before_seconds: tt.before_seconds,
+                    suppress_seconds: tt.suppress_seconds,
+                    level: tt.level.clone(),
+                    text: tt.text.clone(),
+                    tts: tt.tts.clone(),
+                    duration_seconds: tt.duration_seconds,
+                })
+            })
+            .collect();
+
         CompiledZone {
             zone_name: z.zone_name.clone(),
             has_complex_triggers: z.has_complex_triggers,
             triggers_by_type,
             #[cfg(feature = "js")]
             js_triggers_by_type,
+            timeline_triggers,
             timeline,
         }
     }
 
     fn reset_fight(&mut self) {
         self.suppress_until.clear();
+        self.fired_timeline_triggers.clear();
         #[cfg(feature = "js")]
         self.pending_js_triggers.clear();
         self.timeline_active = false;
@@ -533,37 +586,84 @@ impl AetherEngine {
         }
     }
 
-    /// Flushes any due delayed JS triggers whose `delaySeconds` elapsed by `now_secs`.
-    pub fn flush_pending_triggers(&mut self, now_secs: f64) -> Vec<HudEvent> {
-        #[cfg(not(feature = "js"))]
-        {
-            let _ = now_secs;
+    /// Evaluates due `timelineTriggers` (`beforeSeconds` ahead of matching upcoming timeline bars).
+    pub fn evaluate_timeline_triggers(&mut self, now_secs: f64) -> Vec<HudEvent> {
+        if !self.timeline_active {
             return Vec::new();
         }
+        let elapsed = self.current_elapsed(now_secs);
+        let Some(ref zone) = self.active_zone else {
+            return Vec::new();
+        };
+        if zone.timeline_triggers.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for tt in &zone.timeline_triggers {
+            for entry in &zone.timeline {
+                if entry.is_hidden || entry.label.is_empty() {
+                    continue;
+                }
+                let remaining = entry.time - elapsed;
+                if remaining > tt.before_seconds || remaining < -0.75 {
+                    continue;
+                }
+                if !tt.regex.is_match(&entry.label) {
+                    continue;
+                }
+                let fire_key = format!("{}@{}", tt.id, (entry.time * 10.0).round() as i64);
+                if self.fired_timeline_triggers.contains(&fire_key) {
+                    continue;
+                }
+                if let Some(&until) = self.suppress_until.get(&tt.id) {
+                    if now_secs < until {
+                        continue;
+                    }
+                }
+                self.fired_timeline_triggers.insert(fire_key);
+                if tt.suppress_seconds > 0.0 {
+                    self.suppress_until
+                        .insert(tt.id.clone(), now_secs + tt.suppress_seconds);
+                }
+                out.push(HudEvent::Alert {
+                    id: tt.id.clone(),
+                    level: tt.level.clone(),
+                    text: tt.text.clone(),
+                    tts: tt.tts.clone(),
+                    ttl_ms: (tt.duration_seconds * 1000.0) as u64,
+                    delay_ms: 0,
+                });
+            }
+        }
+        out
+    }
+
+    /// Flushes any due delayed JS triggers and due `timelineTriggers` by `now_secs`.
+    pub fn flush_pending_triggers(&mut self, now_secs: f64) -> Vec<HudEvent> {
+        #[allow(unused_mut)]
+        let mut out = self.evaluate_timeline_triggers(now_secs);
         #[cfg(feature = "js")]
         {
-            if self.pending_js_triggers.is_empty() {
-                return Vec::new();
-            }
-            let mut due = Vec::new();
-            let mut remaining = Vec::new();
-            for item in self.pending_js_triggers.drain(..) {
-                if item.0 <= now_secs {
-                    due.push(item);
-                } else {
-                    remaining.push(item);
+            if !self.pending_js_triggers.is_empty() {
+                let mut due = Vec::new();
+                let mut remaining = Vec::new();
+                for item in self.pending_js_triggers.drain(..) {
+                    if item.0 <= now_secs {
+                        due.push(item);
+                    } else {
+                        remaining.push(item);
+                    }
+                }
+                self.pending_js_triggers = remaining;
+                due.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (fire_at, token) in due {
+                    if let Some(ev) = self.js_runner.resume_delayed_trigger(token, fire_at) {
+                        out.push(ev);
+                    }
                 }
             }
-            self.pending_js_triggers = remaining;
-            due.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mut out = Vec::new();
-            for (fire_at, token) in due {
-                if let Some(ev) = self.js_runner.resume_delayed_trigger(token, fire_at) {
-                    out.push(ev);
-                }
-            }
-            out
         }
+        out
     }
 
     fn sync_party_to_js(&mut self) {
@@ -1014,6 +1114,7 @@ impl AetherEngine {
                     bars,
                 });
             }
+            out.extend(self.evaluate_timeline_triggers(now_secs));
         }
 
         out

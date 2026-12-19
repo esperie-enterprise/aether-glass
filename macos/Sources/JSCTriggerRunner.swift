@@ -360,6 +360,18 @@ final class JSCTriggerRunner {
       northeast: { en: 'Northeast' }, northwest: { en: 'Northwest' }, southeast: { en: 'Southeast' }, southwest: { en: 'Southwest' },
       left: { en: 'Left' }, right: { en: 'Right' }, front: { en: 'Front' }, back: { en: 'Back' },
       in: { en: 'In' }, out: { en: 'Out' }, middle: { en: 'Middle' }, sides: { en: 'Sides' },
+      backThenFront: { en: 'Back Then Front' }, frontThenBack: { en: 'Front Then Back' },
+      sidesThenFrontBack: { en: 'Sides => Front/Back' }, frontBackThenSides: { en: 'Front/Back => Sides' },
+      leftWest: { en: 'Left (West)' }, rightEast: { en: 'Right (East)' },
+      tank: { en: 'Tank' }, healer: { en: 'Healer' }, dps: { en: 'DPS' },
+      lookTowardsBoss: { en: 'Look Towards Boss' }, lookAwayFromPlayer: { en: 'Look Away from ${player}' },
+      sharedTankbuster: { en: 'Shared Tank Buster' },
+      sharedTankbusterOnYou: { en: 'Shared Tank Buster on YOU' },
+      sharedTankbusterOnPlayer: { en: 'Shared Tank Buster on ${player}' },
+      tankBusterCleavesOnYou: { en: 'Tank Cleaves on YOU' },
+      avoidTetherBusters: { en: 'Avoid Tether Busters' },
+      farTethersWithPlayer: { en: 'Far Tether with ${player}' },
+      closeTethersWithPlayer: { en: 'Close Tether with ${player}' },
       goIntoMiddle: { en: 'Go Into Middle' }, goFront: { en: 'Go Front' },
       getLeftAndWest: { en: 'Left / West' }, getRightAndEast: { en: 'Right / East' },
       leftThenRight: { en: 'Left => Right' }, rightThenLeft: { en: 'Right => Left' },
@@ -563,6 +575,25 @@ final class JSCTriggerRunner {
         return __mkResp('info', label);
       }
     });
+
+    function UnreachableCode() { return new Error('Unreachable code'); }
+
+    var __PHANTOM_JOBS = {
+      knight: '1106', ranger: '1109', oracle: '1110', bard: '110B', geomancer: '110C',
+      timeMage: '110D', mysticKnight: '12C3', gladiator: '12C4', dancer: '12C5',
+      whiteMage: '14D1', summoner: '14D4', blueMage: '14D5', necromancer: '14D7'
+    };
+    var PhantomJobUtils = {
+      canDispel: function(j, lv) { return (j === __PHANTOM_JOBS.timeMage && lv >= 4) || (j === __PHANTOM_JOBS.necromancer && lv >= 5); },
+      canSlow: function(j, lv) { return j === __PHANTOM_JOBS.timeMage && lv >= 1; },
+      canCleanse: function(j, lv) { return j === __PHANTOM_JOBS.oracle && lv >= 2; },
+      canFreeze: function(j, lv) { return (j === __PHANTOM_JOBS.bard && lv >= 2) || (j === __PHANTOM_JOBS.dancer && lv >= 1) || (j === __PHANTOM_JOBS.necromancer && lv >= 2); },
+      canSuspend: function(j, lv) { return j === __PHANTOM_JOBS.geomancer && lv >= 4; },
+      caresAboutTankbuster: function(j, lv) { return (j === __PHANTOM_JOBS.knight && lv >= 4) || (j === __PHANTOM_JOBS.oracle && lv >= 6) || (j === __PHANTOM_JOBS.dancer && lv >= 3) || (j === __PHANTOM_JOBS.mysticKnight && lv >= 2) || (j === __PHANTOM_JOBS.gladiator && lv >= 2) || (j === __PHANTOM_JOBS.blueMage && lv >= 2); },
+      canBlockPhysical: function(j, lv) { return (j === __PHANTOM_JOBS.knight && lv >= 4) || (j === __PHANTOM_JOBS.gladiator && lv >= 2); },
+      canBlockMagical: function(j, lv) { return (j === __PHANTOM_JOBS.mysticKnight && lv >= 2) || (j === __PHANTOM_JOBS.knight && lv >= 4); },
+      caresAboutAOE: function(j, lv) { return (j === __PHANTOM_JOBS.bard && lv >= 3) || (j === __PHANTOM_JOBS.ranger && lv >= 6) || (j === __PHANTOM_JOBS.dancer && lv >= 4) || (j === __PHANTOM_JOBS.whiteMage && lv >= 2) || (j === __PHANTOM_JOBS.summoner && lv >= 3) || (j === __PHANTOM_JOBS.blueMage && lv >= 2); }
+    };
 
     var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o || {}; }; } });
     var __aetherCombatants = {};
@@ -814,7 +845,13 @@ final class JSCTriggerRunner {
         set: function(s) { __aetherAttachOutputs(out, s); }
       });
       __aetherAttachOutputs(out, outputStrings);
-      return out;
+      return new Proxy(out, {
+        get: function(target, prop) {
+          if (prop in target) return target[prop];
+          if (typeof prop === 'symbol') return undefined;
+          return function() { return '???'; };
+        }
+      });
     }
 
     var __aetherLastResult = null;
