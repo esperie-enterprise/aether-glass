@@ -420,7 +420,7 @@ final class NativeEngine {
         pendingJSTriggers = remaining
         due.sort { $0.fireAt < $1.fireAt }
         for item in due {
-            if let payload = jscRunner.resumeDelayedTrigger(token: item.token) {
+            if let payload = jscRunner.resumeDelayedTrigger(token: item.token, nowSecs: item.fireAt) {
                 onEvent?(.alert(payload))
             }
         }
@@ -442,14 +442,21 @@ final class NativeEngine {
             || jsonText.contains("\"ChangePrimaryPlayer\"")
             || jsonText.contains("\"PartyChanged\"")
             || jsonText.contains("\"onPlayerChangedEvent\"")
+            || jsonText.contains("\"combatants\"")
             || (isCombatData && activeZone == nil)
         else {
             return
         }
         guard let data = jsonText.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = obj["type"] as? String
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
+            return
+        }
+        if let combatants = obj["combatants"] as? [[String: Any]], !combatants.isEmpty {
+            jscRunner.seedCombatants(combatants)
+            return
+        }
+        guard let type = obj["type"] as? String else {
             return
         }
 
@@ -627,6 +634,9 @@ final class NativeEngine {
 
         flushPendingJSTriggers(nowSecs: nowSecs)
 
+        // Keep live combatant table synced for `callOverlayHandler({ call: 'getCombatants' })`
+        updateCombatantTable(code: code, fields: fields)
+
         guard let zone = activeZone else { return }
 
         let bucketKey = (code == "22") ? "21" : code
@@ -659,7 +669,8 @@ final class NativeEngine {
                     index: jtrig.jsIndex,
                     code: code,
                     fields: fields,
-                    rawLine: rawLine
+                    rawLine: rawLine,
+                    nowSecs: nowSecs
                 ) {
                 case .none:
                     break
@@ -746,6 +757,118 @@ final class NativeEngine {
             if re.firstMatch(in: rawLine, range: range) == nil { return false }
         }
         return true
+    }
+
+    private func updateCombatantTable(code: String, fields: [String]) {
+        switch code {
+        case "03": // AddedCombatant
+            guard fields.count > 20 else { return }
+            jscRunner.upsertCombatant(
+                idHex: fields[2],
+                name: fields[3],
+                bnpcId: Int(fields[10]),
+                bnpcNameId: Int(fields[9]),
+                ownerHex: fields[6],
+                x: Double(fields[17]),
+                y: Double(fields[18]),
+                z: Double(fields[19]),
+                heading: Double(fields[20]),
+                currentHp: Int(fields[11]),
+                maxHp: Int(fields[12]),
+                job: Int(fields[4].trimmingCharacters(in: .whitespaces), radix: 16),
+                level: Int(fields[5].trimmingCharacters(in: .whitespaces), radix: 16)
+            )
+        case "04": // RemovedCombatant
+            if fields.count > 2 { jscRunner.removeCombatant(idHex: fields[2]) }
+        case "20": // StartsUsing
+            if fields.count > 12 {
+                jscRunner.upsertCombatant(
+                    idHex: fields[2],
+                    name: fields[3],
+                    x: Double(fields[9]),
+                    y: Double(fields[10]),
+                    z: Double(fields[11]),
+                    heading: Double(fields[12])
+                )
+            }
+        case "21", "22": // Ability / AOEAbility
+            if fields.count > 43 {
+                jscRunner.upsertCombatant(
+                    idHex: fields[2],
+                    name: fields[3],
+                    x: Double(fields[40]),
+                    y: Double(fields[41]),
+                    z: Double(fields[42]),
+                    heading: Double(fields[43])
+                )
+            }
+            if fields.count > 33, !fields[6].isEmpty, fields[6] != "E0000000" {
+                jscRunner.upsertCombatant(
+                    idHex: fields[6],
+                    name: fields[7],
+                    x: Double(fields[30]),
+                    y: Double(fields[31]),
+                    z: Double(fields[32]),
+                    heading: Double(fields[33])
+                )
+            }
+        case "263": // StartsUsingExtra
+            if fields.count > 7 {
+                jscRunner.upsertCombatant(
+                    idHex: fields[2],
+                    x: Double(fields[4]),
+                    y: Double(fields[5]),
+                    z: Double(fields[6]),
+                    heading: Double(fields[7])
+                )
+            }
+        case "264": // AbilityExtra
+            if fields.count > 9 {
+                jscRunner.upsertCombatant(
+                    idHex: fields[2],
+                    x: Double(fields[6]),
+                    y: Double(fields[7]),
+                    z: Double(fields[8]),
+                    heading: Double(fields[9])
+                )
+            }
+        case "271": // ActorSetPos
+            if fields.count > 8 {
+                jscRunner.upsertCombatant(
+                    idHex: fields[2],
+                    x: Double(fields[6]),
+                    y: Double(fields[7]),
+                    z: Double(fields[8]),
+                    heading: Double(fields[3])
+                )
+            }
+        case "261": // CombatantMemory
+            if fields.count > 5, (fields[2] == "Add" || fields[2] == "Change") {
+                var x: Double?; var y: Double?; var z: Double?; var h: Double?
+                var bnpcId: Int?; var bnpcNameId: Int?
+                var i = 4
+                while i + 1 < fields.count {
+                    let k = fields[i]; let v = fields[i + 1]
+                    if k == "PosX" { x = Double(v) }
+                    else if k == "PosY" { y = Double(v) }
+                    else if k == "PosZ" { z = Double(v) }
+                    else if k == "Heading" { h = Double(v) }
+                    else if k == "BNpcID" { bnpcId = Int(v) }
+                    else if k == "BNpcNameID" { bnpcNameId = Int(v) }
+                    i += 2
+                }
+                if x != nil || y != nil || h != nil || bnpcId != nil || bnpcNameId != nil {
+                    jscRunner.upsertCombatant(
+                        idHex: fields[3],
+                        bnpcId: bnpcId,
+                        bnpcNameId: bnpcNameId,
+                        x: x, y: y, z: z, heading: h
+                    )
+                }
+            }
+        default:
+            break
+        }
     }
 
     private func triggerMatches(_ trig: CompiledTrigger, code: String, fields: [String], rawLine: String) -> Bool {

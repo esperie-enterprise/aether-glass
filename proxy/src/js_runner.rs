@@ -42,15 +42,20 @@ enum JsCmd {
         max: u32,
     },
     SetInCombat(bool),
+    UpsertCombatant(serde_json::Value),
+    RemoveCombatant(String),
+    SeedCombatants(serde_json::Value),
     Evaluate {
         index: usize,
         code: String,
         fields: Vec<String>,
         raw_line: String,
+        now_secs: f64,
         reply: mpsc::SyncSender<JsEvalResult>,
     },
     ResumeDelayed {
         token: u64,
+        now_secs: f64,
         reply: mpsc::SyncSender<Option<HudEvent>>,
     },
     Shutdown,
@@ -203,12 +208,25 @@ impl JsTriggerRunner {
         self.send_cmd(JsCmd::SetInCombat(in_combat));
     }
 
+    pub fn upsert_combatant(&mut self, patch: serde_json::Value) {
+        self.send_cmd(JsCmd::UpsertCombatant(patch));
+    }
+
+    pub fn remove_combatant(&mut self, id_hex: &str) {
+        self.send_cmd(JsCmd::RemoveCombatant(id_hex.to_string()));
+    }
+
+    pub fn seed_combatants(&mut self, list: serde_json::Value) {
+        self.send_cmd(JsCmd::SeedCombatants(list));
+    }
+
     pub fn evaluate_trigger(
         &mut self,
         index: usize,
         code: &str,
         fields: &[&str],
         raw_line: &str,
+        now_secs: f64,
     ) -> JsEvalResult {
         if index >= self.compiled_count {
             return JsEvalResult::None;
@@ -222,6 +240,7 @@ impl JsTriggerRunner {
             code: code.to_string(),
             fields: fields.iter().map(|s| (*s).to_string()).collect(),
             raw_line: raw_line.to_string(),
+            now_secs,
             reply: reply_tx,
         };
         if let Ok(tx) = w.tx.lock() {
@@ -234,11 +253,12 @@ impl JsTriggerRunner {
         reply_rx.recv().unwrap_or(JsEvalResult::None)
     }
 
-    pub fn resume_delayed_trigger(&mut self, token: u64) -> Option<HudEvent> {
+    pub fn resume_delayed_trigger(&mut self, token: u64, now_secs: f64) -> Option<HudEvent> {
         let w = self.worker.as_ref()?;
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let cmd = JsCmd::ResumeDelayed {
             token,
+            now_secs,
             reply: reply_tx,
         };
         if let Ok(tx) = w.tx.lock() {
@@ -320,24 +340,48 @@ fn js_worker_loop(rx: mpsc::Receiver<JsCmd>) {
                     let _ = c.eval(Source::from_bytes(&script));
                 }
             }
+            JsCmd::UpsertCombatant(patch) => {
+                if let Some(ref mut c) = ctx {
+                    let script = format!("__aetherUpsertCombatant({patch});");
+                    let _ = c.eval(Source::from_bytes(&script));
+                }
+            }
+            JsCmd::RemoveCombatant(id_hex) => {
+                if let Some(ref mut c) = ctx {
+                    let id_json = json!(id_hex);
+                    let script = format!("__aetherRemoveCombatant({id_json});");
+                    let _ = c.eval(Source::from_bytes(&script));
+                }
+            }
+            JsCmd::SeedCombatants(list) => {
+                if let Some(ref mut c) = ctx {
+                    let script = format!("__aetherSeedCombatants({list});");
+                    let _ = c.eval(Source::from_bytes(&script));
+                }
+            }
             JsCmd::Evaluate {
                 index,
                 code,
                 fields,
                 raw_line,
+                now_secs,
                 reply,
             } => {
                 let field_refs: Vec<&str> = fields.iter().map(|s| s.as_str()).collect();
                 let ev = ctx
                     .as_mut()
-                    .map(|c| eval_trigger_in_ctx(c, index, &code, &field_refs, &raw_line))
+                    .map(|c| eval_trigger_in_ctx(c, index, &code, &field_refs, &raw_line, now_secs))
                     .unwrap_or(JsEvalResult::None);
                 let _ = reply.send(ev);
             }
-            JsCmd::ResumeDelayed { token, reply } => {
+            JsCmd::ResumeDelayed {
+                token,
+                now_secs,
+                reply,
+            } => {
                 let ev = ctx
                     .as_mut()
-                    .and_then(|c| resume_delayed_in_ctx(c, token));
+                    .and_then(|c| resume_delayed_in_ctx(c, token, now_secs));
                 let _ = reply.send(ev);
             }
         }
@@ -406,10 +450,17 @@ fn eval_trigger_in_ctx(
     code: &str,
     fields: &[&str],
     raw_line: &str,
+    now_secs: f64,
 ) -> JsEvalResult {
     let matches = build_matches_json(code, fields, raw_line);
-    let script = format!("JSON.stringify(__aetherRunTrigger({index}, {matches}) || null)");
-    let Ok(val) = ctx.eval(Source::from_bytes(&script)) else {
+    let now_ms = now_secs * 1000.0;
+    let start_script = format!("var __aetherStartRes = __aetherRunTrigger({index}, {matches}, {now_ms});");
+    if ctx.eval(Source::from_bytes(&start_script)).is_err() {
+        return JsEvalResult::None;
+    }
+    let _ = ctx.run_jobs();
+    let read_script = "JSON.stringify((__aetherStartRes && __aetherStartRes.delayed) ? __aetherStartRes : (__aetherLastResult || __aetherStartRes || null))";
+    let Ok(val) = ctx.eval(Source::from_bytes(read_script)) else {
         return JsEvalResult::None;
     };
     let Some(json_str) = val.as_string().and_then(|s| s.to_std_string().ok()) else {
@@ -439,9 +490,16 @@ fn eval_trigger_in_ctx(
     }
 }
 
-fn resume_delayed_in_ctx(ctx: &mut Context, token: u64) -> Option<HudEvent> {
-    let script = format!("JSON.stringify(__aetherResumeTrigger({token}) || null)");
-    let val = ctx.eval(Source::from_bytes(&script)).ok()?;
+fn resume_delayed_in_ctx(ctx: &mut Context, token: u64, now_secs: f64) -> Option<HudEvent> {
+    let now_ms = now_secs * 1000.0;
+    let start_script = format!("var __aetherResumeRes = __aetherResumeTrigger({token}, {now_ms});");
+    ctx.eval(Source::from_bytes(&start_script)).ok()?;
+    let _ = ctx.run_jobs();
+    let val = ctx
+        .eval(Source::from_bytes(
+            "JSON.stringify(__aetherLastResult || __aetherResumeRes || null)",
+        ))
+        .ok()?;
     let json_str = val.as_string()?.to_std_string().ok()?;
     if json_str == "null" || json_str.is_empty() {
         return None;
@@ -891,7 +949,77 @@ var Responses = new Proxy(__BASE_RESPONSES, {
 });
 
 var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o || {}; }; } });
-function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
+var __aetherCombatants = {};
+
+function __aetherUpsertCombatant(p) {
+  if (!p || !p.idHex) return;
+  var id = parseInt(String(p.idHex), 16);
+  if (!id || isNaN(id)) return;
+  var c = __aetherCombatants[id];
+  if (!c) {
+    c = {
+      ID: id, Name: '', Job: 0, Level: 0, OwnerID: 0,
+      WorldID: 0, WorldName: '', BNpcNameID: 0, BNpcID: 0,
+      CurrentHP: 0, MaxHP: 0, CurrentMP: 0, MaxMP: 0,
+      PosX: 0, PosY: 0, PosZ: 0, Heading: 0
+    };
+    __aetherCombatants[id] = c;
+  }
+  if (p.Name) c.Name = String(p.Name);
+  if (p.Job !== undefined) c.Job = Number(p.Job) || 0;
+  if (p.Level !== undefined) c.Level = Number(p.Level) || 0;
+  if (p.ownerHex) {
+    var oid = parseInt(String(p.ownerHex), 16);
+    if (!isNaN(oid)) c.OwnerID = oid;
+  }
+  if (p.BNpcID !== undefined) c.BNpcID = Number(p.BNpcID) || 0;
+  if (p.BNpcNameID !== undefined) c.BNpcNameID = Number(p.BNpcNameID) || 0;
+  if (p.CurrentHP !== undefined) c.CurrentHP = Number(p.CurrentHP) || 0;
+  if (p.MaxHP !== undefined) c.MaxHP = Number(p.MaxHP) || 0;
+  if (p.PosX !== undefined && !isNaN(Number(p.PosX))) c.PosX = Number(p.PosX);
+  if (p.PosY !== undefined && !isNaN(Number(p.PosY))) c.PosY = Number(p.PosY);
+  if (p.PosZ !== undefined && !isNaN(Number(p.PosZ))) c.PosZ = Number(p.PosZ);
+  if (p.Heading !== undefined && !isNaN(Number(p.Heading))) c.Heading = Number(p.Heading);
+}
+
+function __aetherRemoveCombatant(idHex) {
+  var id = parseInt(String(idHex || ''), 16);
+  if (id && !isNaN(id)) delete __aetherCombatants[id];
+}
+
+function __aetherSeedCombatants(list) {
+  if (!Array.isArray(list)) return;
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i];
+    if (!item || !item.ID) continue;
+    var id = Number(item.ID);
+    if (!id || isNaN(id)) continue;
+    __aetherCombatants[id] = Object.assign({
+      ID: id, Name: '', Job: 0, Level: 0, OwnerID: 0,
+      WorldID: 0, WorldName: '', BNpcNameID: 0, BNpcID: 0,
+      CurrentHP: 0, MaxHP: 0, CurrentMP: 0, MaxMP: 0,
+      PosX: 0, PosY: 0, PosZ: 0, Heading: 0
+    }, item);
+  }
+}
+
+function callOverlayHandler(req) {
+  if (req && req.call === 'getCombatants') {
+    var ids = Array.isArray(req.ids) ? req.ids : null;
+    var names = Array.isArray(req.names) ? req.names.map(function(n) { return String(n).toLowerCase(); }) : null;
+    var out = [];
+    var keys = Object.keys(__aetherCombatants);
+    for (var i = 0; i < keys.length; i++) {
+      var c = __aetherCombatants[keys[i]];
+      if (!c) continue;
+      if (ids && ids.indexOf(c.ID) === -1) continue;
+      if (names && names.indexOf(String(c.Name || '').toLowerCase()) === -1) continue;
+      out.push(Object.assign({}, c));
+    }
+    return Promise.resolve({ combatants: out });
+  }
+  return Promise.resolve({ combatants: [] });
+}
 
 var __aetherData = {};
 var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0, inCombat: false };
@@ -1027,9 +1155,8 @@ function __aetherMatchesNetRegex(netRegex, matches) {
   return true;
 }
 
-function __aetherBuildOutput(outputStrings) {
-  var out = {};
-  if (!outputStrings) return out;
+function __aetherAttachOutputs(out, outputStrings) {
+  if (!outputStrings || typeof outputStrings !== 'object') return;
   Object.keys(outputStrings).forEach(function(k) {
     var entry = outputStrings[k];
     out[k] = function(params) {
@@ -1042,10 +1169,22 @@ function __aetherBuildOutput(outputStrings) {
       return tmpl;
     };
   });
+}
+
+function __aetherBuildOutput(outputStrings) {
+  var out = {};
+  Object.defineProperty(out, 'responseOutputStrings', {
+    enumerable: false,
+    configurable: true,
+    set: function(s) { __aetherAttachOutputs(out, s); }
+  });
+  __aetherAttachOutputs(out, outputStrings);
   return out;
 }
 
-function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
+var __aetherLastResult = null;
+
+function __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs) {
   var level = null, text = null;
   if (typeof trig.response === 'function') {
     var r = trig.response(__aetherData, matches, output);
@@ -1087,18 +1226,35 @@ function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
   };
 }
 
-function __aetherRunTrigger(idx, matches) {
+function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
+  __aetherLastResult = null;
+  if (typeof trig.promise === 'function') {
+    var p = trig.promise(__aetherData, matches, output);
+    if (p && typeof p.then === 'function') {
+      p.then(function() {
+        __aetherLastResult = __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs);
+      });
+      return null;
+    }
+  }
+  __aetherLastResult = __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs);
+  return __aetherLastResult;
+}
+
+function __aetherRunTrigger(idx, matches, nowMsArg) {
+  __aetherLastResult = null;
   var trig = __aetherTrigs[idx];
   if (!trig) return null;
   if (!__aetherMatchesNetRegex(trig.netRegex, matches)) {
     return null;
   }
-  var nowMs = Date.now();
+  var nowMs = (typeof nowMsArg === 'number' && !isNaN(nowMsArg) && nowMsArg > 0) ? nowMsArg : Date.now();
   var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
   if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
     return null;
   }
   var output = __aetherBuildOutput(trig.outputStrings);
+  if (trig.condition === false) return null;
   if (typeof trig.condition === 'function') {
     if (!trig.condition(__aetherData, matches)) return null;
   }
@@ -1117,13 +1273,15 @@ function __aetherRunTrigger(idx, matches) {
   return __aetherFinishTrigger(idx, trig, matches, output, nowMs);
 }
 
-function __aetherResumeTrigger(token) {
+function __aetherResumeTrigger(token, nowMsArg) {
+  __aetherLastResult = null;
   var p = __aetherPending[token];
   if (!p) return null;
   delete __aetherPending[token];
   var trig = __aetherTrigs[p.idx];
   if (!trig) return null;
+  var nowMs = (typeof nowMsArg === 'number' && !isNaN(nowMsArg) && nowMsArg > 0) ? nowMsArg : Date.now();
   var output = __aetherBuildOutput(trig.outputStrings);
-  return __aetherFinishTrigger(p.idx, trig, p.matches, output, Date.now());
+  return __aetherFinishTrigger(p.idx, trig, p.matches, output, nowMs);
 }
 "#;

@@ -71,6 +71,8 @@ final class ProxyManager {
         task.resume()
         let sub = #"{"call":"subscribe","events":["LogLine","ChangeZone","ChangePrimaryPlayer","PartyChanged","CombatData","onPlayerChangedEvent"]}"#
         task.send(.string(sub)) { _ in }
+        let seedReq = #"{"call":"getCombatants","rseq":"aether-seed-combatants"}"#
+        task.send(.string(seedReq)) { _ in }
         receiveDirectTapLoop(task: task)
     }
 
@@ -82,6 +84,9 @@ final class ProxyManager {
                 case .success(let msg):
                     if case .string(let text) = msg {
                         self.onEngineEvent?(text)
+                        if text.contains("\"ChangeZone\"") {
+                            task.send(.string(#"{"call":"getCombatants","rseq":"aether-seed-combatants"}"#)) { _ in }
+                        }
                     }
                     self.receiveDirectTapLoop(task: task)
                 case .failure:

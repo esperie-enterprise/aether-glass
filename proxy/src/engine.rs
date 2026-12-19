@@ -557,8 +557,8 @@ impl AetherEngine {
             self.pending_js_triggers = remaining;
             due.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut out = Vec::new();
-            for (_, token) in due {
-                if let Some(ev) = self.js_runner.resume_delayed_trigger(token) {
+            for (fire_at, token) in due {
+                if let Some(ev) = self.js_runner.resume_delayed_trigger(token, fire_at) {
                     out.push(ev);
                 }
             }
@@ -592,6 +592,7 @@ impl AetherEngine {
             && !json_text.contains("\"ChangePrimaryPlayer\"")
             && !json_text.contains("\"PartyChanged\"")
             && !json_text.contains("\"onPlayerChangedEvent\"")
+            && !json_text.contains("\"combatants\"")
             && !(is_combat_data && self.active_zone.is_none())
         {
             return Vec::new();
@@ -599,6 +600,13 @@ impl AetherEngine {
         let Ok(val) = serde_json::from_str::<Value>(json_text) else {
             return Vec::new();
         };
+        if let Some(combatants) = val.get("combatants").filter(|v| v.is_array()) {
+            #[cfg(feature = "js")]
+            self.js_runner.seed_combatants(combatants.clone());
+            #[cfg(not(feature = "js"))]
+            let _ = combatants;
+            return Vec::new();
+        }
         let Some(msg_type) = val.get("type").and_then(Value::as_str) else {
             return Vec::new();
         };
@@ -881,6 +889,10 @@ impl AetherEngine {
 
         out.extend(self.flush_pending_triggers(now_secs));
 
+        // Keep live combatant table synced for `callOverlayHandler({ call: 'getCombatants' })`
+        #[cfg(feature = "js")]
+        self.update_combatant_table(code, fields);
+
         let bucket_key = if code == "22" { "21" } else { code };
 
         // 1. Evaluate pure-native O(1) triggers
@@ -949,7 +961,7 @@ impl AetherEngine {
             for js_idx in matched_js_indices {
                 match self
                     .js_runner
-                    .evaluate_trigger(js_idx, code, fields, raw_line)
+                    .evaluate_trigger(js_idx, code, fields, raw_line, now_secs)
                 {
                     JsEvalResult::None => {}
                     JsEvalResult::Alert(ev) => out.push(ev),
@@ -1005,6 +1017,118 @@ impl AetherEngine {
         }
 
         out
+    }
+
+    #[cfg(feature = "js")]
+    fn update_combatant_table(&mut self, code: &str, fields: &[&str]) {
+        let mut upsert = |patch: serde_json::Map<String, Value>| {
+            self.js_runner.upsert_combatant(Value::Object(patch));
+        };
+        match code {
+            "03" if fields.len() > 20 => {
+                let mut m = serde_json::Map::new();
+                m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                if !fields[3].is_empty() { m.insert("Name".into(), Value::String(fields[3].to_string())); }
+                if let Ok(v) = u32::from_str_radix(fields[4].trim(), 16) { m.insert("Job".into(), v.into()); }
+                if let Ok(v) = u32::from_str_radix(fields[5].trim(), 16) { m.insert("Level".into(), v.into()); }
+                if !fields[6].is_empty() { m.insert("ownerHex".into(), Value::String(fields[6].to_string())); }
+                if let Ok(v) = fields[9].parse::<u32>() { m.insert("BNpcNameID".into(), v.into()); }
+                if let Ok(v) = fields[10].parse::<u32>() { m.insert("BNpcID".into(), v.into()); }
+                if let Ok(v) = fields[11].parse::<u32>() { m.insert("CurrentHP".into(), v.into()); }
+                if let Ok(v) = fields[12].parse::<u32>() { m.insert("MaxHP".into(), v.into()); }
+                if let Ok(v) = fields[17].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                if let Ok(v) = fields[18].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                if let Ok(v) = fields[19].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                if let Ok(v) = fields[20].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                upsert(m);
+            }
+            "04" if fields.len() > 2 => {
+                self.js_runner.remove_combatant(fields[2]);
+            }
+            "20" if fields.len() > 12 => {
+                let mut m = serde_json::Map::new();
+                m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                if !fields[3].is_empty() { m.insert("Name".into(), Value::String(fields[3].to_string())); }
+                if let Ok(v) = fields[9].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                if let Ok(v) = fields[10].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                if let Ok(v) = fields[11].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                if let Ok(v) = fields[12].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                upsert(m);
+            }
+            "21" | "22" => {
+                if fields.len() > 43 {
+                    let mut m = serde_json::Map::new();
+                    m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                    if !fields[3].is_empty() { m.insert("Name".into(), Value::String(fields[3].to_string())); }
+                    if let Ok(v) = fields[40].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                    if let Ok(v) = fields[41].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                    if let Ok(v) = fields[42].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                    if let Ok(v) = fields[43].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                    upsert(m);
+                }
+                if fields.len() > 33 && !fields[6].is_empty() && fields[6] != "E0000000" {
+                    let mut m = serde_json::Map::new();
+                    m.insert("idHex".into(), Value::String(fields[6].to_string()));
+                    if !fields[7].is_empty() { m.insert("Name".into(), Value::String(fields[7].to_string())); }
+                    if let Ok(v) = fields[30].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                    if let Ok(v) = fields[31].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                    if let Ok(v) = fields[32].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                    if let Ok(v) = fields[33].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                    upsert(m);
+                }
+            }
+            "263" if fields.len() > 7 => {
+                let mut m = serde_json::Map::new();
+                m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                if let Ok(v) = fields[4].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                if let Ok(v) = fields[5].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                if let Ok(v) = fields[6].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                if let Ok(v) = fields[7].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                upsert(m);
+            }
+            "264" if fields.len() > 9 => {
+                let mut m = serde_json::Map::new();
+                m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                if let Ok(v) = fields[6].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                if let Ok(v) = fields[7].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                if let Ok(v) = fields[8].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                if let Ok(v) = fields[9].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                upsert(m);
+            }
+            "271" if fields.len() > 8 => {
+                let mut m = serde_json::Map::new();
+                m.insert("idHex".into(), Value::String(fields[2].to_string()));
+                if let Ok(v) = fields[6].parse::<f64>() { m.insert("PosX".into(), v.into()); }
+                if let Ok(v) = fields[7].parse::<f64>() { m.insert("PosY".into(), v.into()); }
+                if let Ok(v) = fields[8].parse::<f64>() { m.insert("PosZ".into(), v.into()); }
+                if let Ok(v) = fields[3].parse::<f64>() { m.insert("Heading".into(), v.into()); }
+                upsert(m);
+            }
+            "261" if fields.len() > 5 && matches!(fields[2], "Add" | "Change") => {
+                let mut m = serde_json::Map::new();
+                let mut any = false;
+                let mut i = 4usize;
+                while i + 1 < fields.len() {
+                    let k = fields[i];
+                    let v = fields[i + 1];
+                    match k {
+                        "PosX" => if let Ok(n) = v.parse::<f64>() { m.insert("PosX".into(), n.into()); any = true; },
+                        "PosY" => if let Ok(n) = v.parse::<f64>() { m.insert("PosY".into(), n.into()); any = true; },
+                        "PosZ" => if let Ok(n) = v.parse::<f64>() { m.insert("PosZ".into(), n.into()); any = true; },
+                        "Heading" => if let Ok(n) = v.parse::<f64>() { m.insert("Heading".into(), n.into()); any = true; },
+                        "BNpcID" => if let Ok(n) = v.parse::<u32>() { m.insert("BNpcID".into(), n.into()); any = true; },
+                        "BNpcNameID" => if let Ok(n) = v.parse::<u32>() { m.insert("BNpcNameID".into(), n.into()); any = true; },
+                        _ => {}
+                    }
+                    i += 2;
+                }
+                if any {
+                    m.insert("idHex".into(), Value::String(fields[3].to_string()));
+                    upsert(m);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1465,5 +1589,57 @@ mod tests {
         assert!(engine.process_raw_line("27|ts|10000001|Hero One|0|0|00AA|00", 20.0).is_empty());
         engine.process_raw_line("33|ts|8003|4000000F|00|00|00|00", 20.2);
         assert!(engine.flush_pending_triggers(21.0).is_empty());
+    }
+
+    #[cfg(feature = "js")]
+    #[test]
+    fn executes_promise_get_combatants_response_output_strings_and_false_condition() {
+        let ir = r#"{
+          "version": 1,
+          "zones": [{
+            "zoneId": 9998,
+            "zoneName": "Promise Combatants Arena",
+            "hasComplexTriggers": false,
+            "jsPreamble": "var __aetherInitData = () => ({ actors: [] }); __aetherResetData();",
+            "triggers": [],
+            "jsTriggers": [
+              {
+                "id": "Disabled Trigger",
+                "lineType": "20",
+                "abilityIds": ["92C7"],
+                "nonPlayerSourceOnly": true,
+                "jsSource": "{ id: 'Disabled Trigger', type: 'StartsUsing', netRegex: { id: '92C7' }, condition: false, alertText: () => 'SHOULD NEVER FIRE' }"
+              },
+              {
+                "id": "Actor Collector Promise",
+                "lineType": "20",
+                "abilityIds": ["92C7"],
+                "nonPlayerSourceOnly": true,
+                "jsSource": "{ id: 'Actor Collector Promise', type: 'StartsUsing', netRegex: { id: '92C7' }, promise: async (data) => { data.actors = (await callOverlayHandler({ call: 'getCombatants', names: ['Wicked Replica'] })).combatants; }, response: (data, _m, output) => { output.responseOutputStrings = { dirS: { en: 'South' } }; return data.actors.length === 1 && Math.abs(data.actors[0].Heading + 1.57) < 0.05 ? { alertText: output.dirS() } : null; } }"
+              }
+            ],
+            "timeline": []
+          }]
+        }"#;
+
+        let mut engine = AetherEngine::from_json(ir).unwrap();
+        engine.process_raw_line("01|ts|270E|Promise Combatants Arena|h", 1.0);
+        // Spawn Wicked Replica via 03, then reposition via 271
+        engine.process_raw_line(
+            "03|ts|40005D7B|Wicked Replica|00|64|0000|0000||13562|16996|100|100|0|0|||105.0|100.0|0.0|0.0",
+            2.0,
+        );
+        engine.process_raw_line("271|ts|40005D7B|-1.5708|0|0|110.0|100.0|0.0", 2.5);
+
+        let evs = engine.process_raw_line(
+            "20|ts|40005D77|Wicked Thunder|92C7|Wrath of Zeus|40005D77|Wicked Thunder|4.7|100.0|100.0|0.0|0.0",
+            3.0,
+        );
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, HudEvent::Alert { id, text, .. } if id == "Actor Collector Promise" && text == "South")));
+        assert!(!evs
+            .iter()
+            .any(|e| matches!(e, HudEvent::Alert { id, .. } if id == "Disabled Trigger")));
     }
 }

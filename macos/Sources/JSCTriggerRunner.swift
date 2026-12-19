@@ -114,6 +114,48 @@ final class JSCTriggerRunner {
         }
     }
 
+    func upsertCombatant(
+        idHex: String,
+        name: String? = nil,
+        bnpcId: Int? = nil,
+        bnpcNameId: Int? = nil,
+        ownerHex: String? = nil,
+        x: Double? = nil,
+        y: Double? = nil,
+        z: Double? = nil,
+        heading: Double? = nil,
+        currentHp: Int? = nil,
+        maxHp: Int? = nil,
+        job: Int? = nil,
+        level: Int? = nil
+    ) {
+        guard let ctx = context, let fn = ctx.objectForKeyedSubscript("__aetherUpsertCombatant") else { return }
+        var patch: [String: Any] = ["idHex": idHex]
+        if let name, !name.isEmpty { patch["Name"] = name }
+        if let bnpcId { patch["BNpcID"] = bnpcId }
+        if let bnpcNameId { patch["BNpcNameID"] = bnpcNameId }
+        if let ownerHex, !ownerHex.isEmpty { patch["ownerHex"] = ownerHex }
+        if let x { patch["PosX"] = x }
+        if let y { patch["PosY"] = y }
+        if let z { patch["PosZ"] = z }
+        if let heading { patch["Heading"] = heading }
+        if let currentHp { patch["CurrentHP"] = currentHp }
+        if let maxHp { patch["MaxHP"] = maxHp }
+        if let job { patch["Job"] = job }
+        if let level { patch["Level"] = level }
+        fn.call(withArguments: [patch])
+    }
+
+    func removeCombatant(idHex: String) {
+        guard let ctx = context, let fn = ctx.objectForKeyedSubscript("__aetherRemoveCombatant") else { return }
+        fn.call(withArguments: [idHex])
+    }
+
+    func seedCombatants(_ combatants: [[String: Any]]) {
+        guard let ctx = context, let fn = ctx.objectForKeyedSubscript("__aetherSeedCombatants") else { return }
+        fn.call(withArguments: [combatants])
+    }
+
     private func syncStateToJS(in ctx: JSContext) {
         let payload: [[String: String]] = lastParty.map {
             ["id": $0.id, "name": $0.name, "job": $0.job, "role": $0.role]
@@ -133,42 +175,59 @@ final class JSCTriggerRunner {
         index: Int,
         code: String,
         fields: [String],
-        rawLine: String
+        rawLine: String,
+        nowSecs: Double = Date().timeIntervalSince1970
     ) -> JSTriggerEvalResult {
         guard let ctx = context, index >= 0, index < compiledCount else { return .none }
 
         let matches = Self.buildMatchesDict(code: code, fields: fields, rawLine: rawLine)
-        guard let evalFn = ctx.objectForKeyedSubscript("__aetherRunTrigger"),
-              let result = evalFn.call(withArguments: [index, matches]),
-              !result.isNull, !result.isUndefined,
-              let dict = result.toDictionary() as? [String: Any]
-        else {
-            return .none
-        }
-
-        if let isDelayed = dict["delayed"] as? Bool, isDelayed,
-           let delay = dict["delay"] as? Double,
-           let token = dict["token"] as? Int
+        let nowMs = nowSecs * 1000.0
+        guard let evalFn = ctx.objectForKeyedSubscript("__aetherRunTrigger") else { return .none }
+        let directRes = evalFn.call(withArguments: [index, matches, nowMs])
+        // Promise microtasks drain synchronously before JSValue.call returns; check directRes first (for delayed), then __aetherLastResult.
+        if let directRes, !directRes.isNull, !directRes.isUndefined,
+           let dict = directRes.toDictionary() as? [String: Any]
         {
-            return .delayed(delaySeconds: delay, token: token)
+            if let isDelayed = dict["delayed"] as? Bool, isDelayed,
+               let delay = dict["delay"] as? Double,
+               let token = dict["token"] as? Int
+            {
+                return .delayed(delaySeconds: delay, token: token)
+            }
+            if let payload = Self.parseAlertDict(dict, fallbackId: "jsc-\(index)") {
+                return .alert(payload)
+            }
         }
-
-        if let payload = Self.parseAlertDict(dict, fallbackId: "jsc-\(index)") {
+        if let asyncRes = ctx.objectForKeyedSubscript("__aetherLastResult"),
+           !asyncRes.isNull, !asyncRes.isUndefined,
+           let dict = asyncRes.toDictionary() as? [String: Any],
+           let payload = Self.parseAlertDict(dict, fallbackId: "jsc-\(index)")
+        {
             return .alert(payload)
         }
         return .none
     }
 
-    func resumeDelayedTrigger(token: Int) -> HudAlertPayload? {
+    func resumeDelayedTrigger(token: Int, nowSecs: Double = Date().timeIntervalSince1970) -> HudAlertPayload? {
         guard let ctx = context,
-              let resumeFn = ctx.objectForKeyedSubscript("__aetherResumeTrigger"),
-              let result = resumeFn.call(withArguments: [token]),
-              !result.isNull, !result.isUndefined,
-              let dict = result.toDictionary() as? [String: Any]
+              let resumeFn = ctx.objectForKeyedSubscript("__aetherResumeTrigger")
         else {
             return nil
         }
-        return Self.parseAlertDict(dict, fallbackId: "jsc-delayed-\(token)")
+        let directRes = resumeFn.call(withArguments: [token, nowSecs * 1000.0])
+        if let directRes, !directRes.isNull, !directRes.isUndefined,
+           let dict = directRes.toDictionary() as? [String: Any],
+           let payload = Self.parseAlertDict(dict, fallbackId: "jsc-delayed-\(token)")
+        {
+            return payload
+        }
+        if let asyncRes = ctx.objectForKeyedSubscript("__aetherLastResult"),
+           !asyncRes.isNull, !asyncRes.isUndefined,
+           let dict = asyncRes.toDictionary() as? [String: Any]
+        {
+            return Self.parseAlertDict(dict, fallbackId: "jsc-delayed-\(token)")
+        }
+        return nil
     }
 
     private static func parseAlertDict(_ dict: [String: Any], fallbackId: String) -> HudAlertPayload? {
@@ -506,7 +565,77 @@ final class JSCTriggerRunner {
     });
 
     var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o || {}; }; } });
-    function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
+    var __aetherCombatants = {};
+
+    function __aetherUpsertCombatant(p) {
+      if (!p || !p.idHex) return;
+      var id = parseInt(String(p.idHex), 16);
+      if (!id || isNaN(id)) return;
+      var c = __aetherCombatants[id];
+      if (!c) {
+        c = {
+          ID: id, Name: '', Job: 0, Level: 0, OwnerID: 0,
+          WorldID: 0, WorldName: '', BNpcNameID: 0, BNpcID: 0,
+          CurrentHP: 0, MaxHP: 0, CurrentMP: 0, MaxMP: 0,
+          PosX: 0, PosY: 0, PosZ: 0, Heading: 0
+        };
+        __aetherCombatants[id] = c;
+      }
+      if (p.Name) c.Name = String(p.Name);
+      if (p.Job !== undefined) c.Job = Number(p.Job) || 0;
+      if (p.Level !== undefined) c.Level = Number(p.Level) || 0;
+      if (p.ownerHex) {
+        var oid = parseInt(String(p.ownerHex), 16);
+        if (!isNaN(oid)) c.OwnerID = oid;
+      }
+      if (p.BNpcID !== undefined) c.BNpcID = Number(p.BNpcID) || 0;
+      if (p.BNpcNameID !== undefined) c.BNpcNameID = Number(p.BNpcNameID) || 0;
+      if (p.CurrentHP !== undefined) c.CurrentHP = Number(p.CurrentHP) || 0;
+      if (p.MaxHP !== undefined) c.MaxHP = Number(p.MaxHP) || 0;
+      if (p.PosX !== undefined && !isNaN(Number(p.PosX))) c.PosX = Number(p.PosX);
+      if (p.PosY !== undefined && !isNaN(Number(p.PosY))) c.PosY = Number(p.PosY);
+      if (p.PosZ !== undefined && !isNaN(Number(p.PosZ))) c.PosZ = Number(p.PosZ);
+      if (p.Heading !== undefined && !isNaN(Number(p.Heading))) c.Heading = Number(p.Heading);
+    }
+
+    function __aetherRemoveCombatant(idHex) {
+      var id = parseInt(String(idHex || ''), 16);
+      if (id && !isNaN(id)) delete __aetherCombatants[id];
+    }
+
+    function __aetherSeedCombatants(list) {
+      if (!Array.isArray(list)) return;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (!item || !item.ID) continue;
+        var id = Number(item.ID);
+        if (!id || isNaN(id)) continue;
+        __aetherCombatants[id] = Object.assign({
+          ID: id, Name: '', Job: 0, Level: 0, OwnerID: 0,
+          WorldID: 0, WorldName: '', BNpcNameID: 0, BNpcID: 0,
+          CurrentHP: 0, MaxHP: 0, CurrentMP: 0, MaxMP: 0,
+          PosX: 0, PosY: 0, PosZ: 0, Heading: 0
+        }, item);
+      }
+    }
+
+    function callOverlayHandler(req) {
+      if (req && req.call === 'getCombatants') {
+        var ids = Array.isArray(req.ids) ? req.ids : null;
+        var names = Array.isArray(req.names) ? req.names.map(function(n) { return String(n).toLowerCase(); }) : null;
+        var out = [];
+        var keys = Object.keys(__aetherCombatants);
+        for (var i = 0; i < keys.length; i++) {
+          var c = __aetherCombatants[keys[i]];
+          if (!c) continue;
+          if (ids && ids.indexOf(c.ID) === -1) continue;
+          if (names && names.indexOf(String(c.Name || '').toLowerCase()) === -1) continue;
+          out.push(Object.assign({}, c));
+        }
+        return Promise.resolve({ combatants: out });
+      }
+      return Promise.resolve({ combatants: [] });
+    }
 
     var __aetherData = {};
     var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0, inCombat: false };
@@ -661,9 +790,8 @@ final class JSCTriggerRunner {
       return true;
     }
 
-    function __aetherBuildOutput(outputStrings) {
-      var out = {};
-      if (!outputStrings) return out;
+    function __aetherAttachOutputs(out, outputStrings) {
+      if (!outputStrings || typeof outputStrings !== 'object') return;
       Object.keys(outputStrings).forEach(function(k) {
         var entry = outputStrings[k];
         out[k] = function(params) {
@@ -676,10 +804,22 @@ final class JSCTriggerRunner {
           return tmpl;
         };
       });
+    }
+
+    function __aetherBuildOutput(outputStrings) {
+      var out = {};
+      Object.defineProperty(out, 'responseOutputStrings', {
+        enumerable: false,
+        configurable: true,
+        set: function(s) { __aetherAttachOutputs(out, s); }
+      });
+      __aetherAttachOutputs(out, outputStrings);
       return out;
     }
 
-    function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
+    var __aetherLastResult = null;
+
+    function __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs) {
       var level = null;
       var text = null;
       if (typeof trig.response === 'function') {
@@ -722,18 +862,35 @@ final class JSCTriggerRunner {
       };
     }
 
-    function __aetherRunTrigger(idx, matches) {
+    function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
+      __aetherLastResult = null;
+      if (typeof trig.promise === 'function') {
+        var p = trig.promise(__aetherData, matches, output);
+        if (p && typeof p.then === 'function') {
+          p.then(function() {
+            __aetherLastResult = __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs);
+          });
+          return null;
+        }
+      }
+      __aetherLastResult = __aetherEvalResponseAndRun(idx, trig, matches, output, nowMs);
+      return __aetherLastResult;
+    }
+
+    function __aetherRunTrigger(idx, matches, nowMsArg) {
+      __aetherLastResult = null;
       var trig = __aetherTrigs[idx];
       if (!trig) return null;
       if (!__aetherMatchesNetRegex(trig.netRegex, matches)) {
         return null;
       }
-      var nowMs = Date.now();
+      var nowMs = (typeof nowMsArg === 'number' && !isNaN(nowMsArg) && nowMsArg > 0) ? nowMsArg : Date.now();
       var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
       if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
         return null;
       }
       var output = __aetherBuildOutput(trig.outputStrings);
+      if (trig.condition === false) return null;
       if (typeof trig.condition === 'function') {
         if (!trig.condition(__aetherData, matches)) return null;
       }
@@ -752,14 +909,16 @@ final class JSCTriggerRunner {
       return __aetherFinishTrigger(idx, trig, matches, output, nowMs);
     }
 
-    function __aetherResumeTrigger(token) {
+    function __aetherResumeTrigger(token, nowMsArg) {
+      __aetherLastResult = null;
       var p = __aetherPending[token];
       if (!p) return null;
       delete __aetherPending[token];
       var trig = __aetherTrigs[p.idx];
       if (!trig) return null;
+      var nowMs = (typeof nowMsArg === 'number' && !isNaN(nowMsArg) && nowMsArg > 0) ? nowMsArg : Date.now();
       var output = __aetherBuildOutput(trig.outputStrings);
-      return __aetherFinishTrigger(p.idx, trig, p.matches, output, Date.now());
+      return __aetherFinishTrigger(p.idx, trig, p.matches, output, nowMs);
     }
     """#
 }

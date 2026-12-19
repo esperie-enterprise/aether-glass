@@ -166,6 +166,11 @@ impl RuntimeBridge {
                     if tx.send(TungMsg::Text(sub.into())).await.is_err() {
                         continue;
                     }
+                    let _ = tx
+                        .send(TungMsg::Text(
+                            r#"{"call":"getCombatants","rseq":"aether-seed-combatants"}"#.into(),
+                        ))
+                        .await;
 
                     let mut tick = tokio::time::interval(Duration::from_millis(100));
                     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -202,6 +207,13 @@ impl RuntimeBridge {
                                 let Some(Ok(msg)) = maybe_msg else { break };
                                 if let TungMsg::Text(t) = msg {
                                     let text: &str = t.as_ref();
+                                    if text.contains("\"ChangeZone\"") {
+                                        let _ = tx
+                                            .send(TungMsg::Text(
+                                                r#"{"call":"getCombatants","rseq":"aether-seed-combatants"}"#.into(),
+                                            ))
+                                            .await;
+                                    }
                                     let mut dirty = false;
 
                                     if let Some(snap) = parse_combat_data(text) {
