@@ -1,8 +1,8 @@
 cask "aetherglass" do
   arch arm: "arm64"
 
-  version "0.7.8"
-  sha256 "06e133475ef59cb453f0a221add364602339409260bc9ef761d8ebd3a76c5d78"
+  version "0.7.9"
+  sha256 "8b36471e7459714d68f330bc5370c31606332ca4dcf1f3eaeec83568bf75e466"
 
   url "https://github.com/esperie-enterprise/aether-glass/releases/download/v#{version}/AetherGlass-macOS-#{arch}.dmg"
   name "AetherGlass"
