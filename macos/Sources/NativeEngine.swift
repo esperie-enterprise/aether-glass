@@ -654,7 +654,8 @@ final class NativeEngine {
             }
         }
         if !abilityIds.isEmpty {
-            guard fields.count > 4, abilityIds.contains(fields[4].uppercased()) else { return false }
+            let abIdx = (code == "263" || code == "264") ? 3 : 4
+            guard fields.count > abIdx, abilityIds.contains(fields[abIdx].uppercased()) else { return false }
         }
         if !effectIds.isEmpty {
             guard fields.count > 2, effectIds.contains(fields[2].uppercased()) else { return false }

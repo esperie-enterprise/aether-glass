@@ -107,6 +107,7 @@ LOW_FREQ_MECHANIC_CODES = {"03", "04", "25", "27", "33", "34", "35", "41", "257"
 def load_zone_id_map(cactbot_root: Optional[Path]) -> Dict[str, int]:
     zone_map: Dict[str, int] = {
         "TheClyteum": 1345,
+        "WindurstTheThirdWalk": 1368,
         "TenderValley": 1208,
         "TheAgelessNecropolis": 1295,
         "AacCruiserweightM3": 1260,

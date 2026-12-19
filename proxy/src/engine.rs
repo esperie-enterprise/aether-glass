@@ -897,7 +897,8 @@ fn check_common_ids(
         }
     }
     if !ability_ids.is_empty() {
-        let ab = fields.get(4).map(|s| s.to_uppercase()).unwrap_or_default();
+        let ab_idx = if code == "263" || code == "264" { 3 } else { 4 };
+        let ab = fields.get(ab_idx).map(|s| s.to_uppercase()).unwrap_or_default();
         if !ability_ids.contains(&ab) {
             return false;
         }
