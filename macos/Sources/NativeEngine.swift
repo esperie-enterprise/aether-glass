@@ -725,7 +725,11 @@ final class NativeEngine {
                 guard fields.count > idIdx, entry.syncIds.contains(fields[idIdx].uppercased()) else { return false }
             }
             if let p1 = entry.syncParam1 {
-                guard fields.count > 5, fields[5].uppercased() == p1 else { return false }
+                let p1Idx = (syncType == "33") ? 4 : 5
+                guard fields.count > p1Idx else { return false }
+                let actual = fields[p1Idx].uppercased().drop(while: { $0 == "0" })
+                let expected = p1.drop(while: { $0 == "0" })
+                guard actual == expected else { return false }
             }
             return true
         }

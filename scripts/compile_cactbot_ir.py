@@ -231,7 +231,7 @@ def parse_timeline_file(txt_path: Path) -> List[Dict[str, Any]]:
             )
             if m_id:
                 sync_ids = parse_hex_list(m_id.group(1))
-            m_p1 = re.search(r"\bparam1\s*:\s*['\"]([0-9A-Fa-f]+)['\"]", body)
+            m_p1 = re.search(r"\b(?:param1|data0)\s*:\s*['\"]([0-9A-Fa-f]+)['\"]", body)
             if m_p1:
                 sync_param1 = m_p1.group(1).upper()
             # Never emit an unconstrained syncLineType (e.g. MapEffect/InCombat without parsed IDs)

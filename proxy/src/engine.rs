@@ -1008,8 +1008,12 @@ fn timeline_entry_matches(
             }
         }
         if let Some(ref p1) = entry.sync_param1 {
-            let actual = fields.get(5).map(|s| s.to_uppercase()).unwrap_or_default();
-            if &actual != p1 {
+            let p1_idx = if sync_type == "33" { 4 } else { 5 };
+            let actual = fields
+                .get(p1_idx)
+                .map(|s| s.to_uppercase())
+                .unwrap_or_default();
+            if actual.trim_start_matches('0') != p1.trim_start_matches('0') {
                 return false;
             }
         }

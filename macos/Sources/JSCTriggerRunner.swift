@@ -152,16 +152,31 @@ final class JSCTriggerRunner {
             m["targetId"] = f(7); m["target"] = f(8)
             m["count"] = f(9)
         case "27": // HeadMarker
-            m["targetId"] = f(2); m["target"] = f(3); m["id"] = f(6)
+            m["targetId"] = f(2); m["target"] = f(3); m["id"] = f(6); m["data0"] = f(7)
+        case "33": // ActorControl
+            m["instance"] = f(2); m["command"] = f(3)
+            m["data0"] = f(4); m["data1"] = f(5); m["data2"] = f(6); m["data3"] = f(7)
+        case "34": // NameToggle
+            m["id"] = f(2); m["name"] = f(3); m["targetId"] = f(4); m["targetName"] = f(5); m["toggle"] = f(6)
         case "35": // Tether
             m["sourceId"] = f(2); m["source"] = f(3)
             m["targetId"] = f(4); m["target"] = f(5)
             m["id"] = f(8)
+        case "41": // SystemLogMessage
+            m["instance"] = f(2); m["id"] = f(3)
+            m["param0"] = f(4); m["param1"] = f(5); m["param2"] = f(6)
         case "257": // MapEffect
             m["flags"] = f(3); m["location"] = f(4)
         case "263", "264": // StartsUsingExtra / AbilityExtra
             m["sourceId"] = f(2); m["id"] = f(3)
             m["x"] = f(4); m["y"] = f(5); m["z"] = f(6); m["heading"] = f(7)
+        case "266": // NpcYell
+            m["npcId"] = f(2); m["npcNameId"] = f(3); m["yellId"] = f(4)
+        case "267": // BattleTalk2
+            m["npcId"] = f(2); m["instanceContentTextId"] = f(3)
+        case "270": // ActorMove
+            m["id"] = f(2); m["heading"] = f(3); m["moveType"] = f(4)
+            m["x"] = f(6); m["y"] = f(7); m["z"] = f(8)
         case "271": // ActorSetPos
             m["id"] = f(2); m["heading"] = f(3); m["x"] = f(6); m["y"] = f(7); m["z"] = f(8)
         case "273": // ActorControlExtra

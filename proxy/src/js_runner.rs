@@ -403,6 +403,22 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("targetId".into(), json!(f(2)));
             map.insert("target".into(), json!(f(3)));
             map.insert("id".into(), json!(f(6)));
+            map.insert("data0".into(), json!(f(7)));
+        }
+        "33" => {
+            map.insert("instance".into(), json!(f(2)));
+            map.insert("command".into(), json!(f(3)));
+            map.insert("data0".into(), json!(f(4)));
+            map.insert("data1".into(), json!(f(5)));
+            map.insert("data2".into(), json!(f(6)));
+            map.insert("data3".into(), json!(f(7)));
+        }
+        "34" => {
+            map.insert("id".into(), json!(f(2)));
+            map.insert("name".into(), json!(f(3)));
+            map.insert("targetId".into(), json!(f(4)));
+            map.insert("targetName".into(), json!(f(5)));
+            map.insert("toggle".into(), json!(f(6)));
         }
         "35" => {
             map.insert("sourceId".into(), json!(f(2)));
@@ -410,6 +426,13 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("targetId".into(), json!(f(4)));
             map.insert("target".into(), json!(f(5)));
             map.insert("id".into(), json!(f(8)));
+        }
+        "41" => {
+            map.insert("instance".into(), json!(f(2)));
+            map.insert("id".into(), json!(f(3)));
+            map.insert("param0".into(), json!(f(4)));
+            map.insert("param1".into(), json!(f(5)));
+            map.insert("param2".into(), json!(f(6)));
         }
         "257" => {
             map.insert("flags".into(), json!(f(3)));
@@ -422,6 +445,23 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("y".into(), json!(f(5)));
             map.insert("z".into(), json!(f(6)));
             map.insert("heading".into(), json!(f(7)));
+        }
+        "266" => {
+            map.insert("npcId".into(), json!(f(2)));
+            map.insert("npcNameId".into(), json!(f(3)));
+            map.insert("yellId".into(), json!(f(4)));
+        }
+        "267" => {
+            map.insert("npcId".into(), json!(f(2)));
+            map.insert("instanceContentTextId".into(), json!(f(3)));
+        }
+        "270" => {
+            map.insert("id".into(), json!(f(2)));
+            map.insert("heading".into(), json!(f(3)));
+            map.insert("moveType".into(), json!(f(4)));
+            map.insert("x".into(), json!(f(6)));
+            map.insert("y".into(), json!(f(7)));
+            map.insert("z".into(), json!(f(8)));
         }
         "271" => {
             map.insert("id".into(), json!(f(2)));
