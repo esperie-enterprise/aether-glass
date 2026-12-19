@@ -270,6 +270,16 @@
           laserOnPlayer: { en: 'Laser on ${player} — Stay Clear!' },
         },
       },
+      {
+        id: 'Arkveld Ex White Flash',
+        type: 'StartsUsing',
+        netRegex: { source: 'Guardian Arkveld', id: 'AB82', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'White Flash — Move to Outer Edges (Center Exploding)' },
+        },
+      },
     ],
   };
 

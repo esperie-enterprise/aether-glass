@@ -551,6 +551,55 @@
           text: { en: 'Out then In (Point-Blank => Donut + Add Lines)' },
         },
       },
+      {
+        id: 'Pari Curse',
+        type: 'StartsUsing',
+        netRegex: { source: 'Pari of Plenty', id: 'B1D0', capture: false },
+        durationSeconds: 6,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Raidwide + Pari\'s Curse — Check Spread (Solitude) vs Stack (Companionship)' },
+        },
+      },
+      {
+        id: 'Pari Fire Powder',
+        type: 'StartsUsing',
+        netRegex: { source: 'Pari of Plenty', id: 'B1D1', capture: false },
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Fire Powder — Dodge Expanding Flame Puddles' },
+        },
+      },
+      {
+        id: 'Lone Swordmaster Unyielding Will',
+        type: 'StartsUsing',
+        netRegex: { source: 'Force of Will', id: 'BE0C', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Force of Will Attack — Face Safe Quadrant Toward Origin' },
+        },
+      },
+      {
+        id: 'Lone Swordmaster Will of the Underworld',
+        type: 'StartsUsing',
+        netRegex: { source: 'Force of Will', id: ['B65B', 'BA92'], capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Directional Half-Room Cleave — Align Safe Malefic Side' },
+        },
+      },
+      {
+        id: 'Lone Swordmaster Steelsbreath Bonds',
+        type: 'StartsUsing',
+        netRegex: { source: 'Lone Swordmaster', id: 'B65C', capture: false },
+        durationSeconds: 6,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Steelsbreath Bonds — Manage Tethers & Malefic Alignment' },
+        },
+      },
     ],
   };
 

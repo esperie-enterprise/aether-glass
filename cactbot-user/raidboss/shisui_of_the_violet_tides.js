@@ -9,6 +9,19 @@
     overrideTimelineFile: true,
     timelineFile: 'shisui_of_the_violet_tides.txt',
     initData: () => ({}),
+    timelineTriggers: [
+      {
+        id: 'Shisui Amikiri Sharp Strike',
+        regex: /Sharp Strike/,
+        beforeSeconds: 3,
+        condition: (data) => data.role === 'tank',
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Tankbuster (Sharp Strike) — Mitigate!' },
+        },
+      },
+    ],
     triggers: [
       // -------------------------- Amikiri --------------------------
       {

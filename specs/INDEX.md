@@ -1,0 +1,44 @@
+# AetherGlass Specifications Index
+
+> **Authoritative entry point for all contributors and AI agents.**
+> Every change to runtime architecture, wire protocol, log filtering, IR compilation, trigger execution, UI, or release packaging MUST consult the matching specification below and update it in the same commit when contracts change.
+
+## 1. Specification Catalog
+
+| ID | Document | Subsystem / Scope | Primary Code Paths | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **00** | [README.md](./README.md) | Project mission, phase history, and agent governance rules | Repo-wide | Active |
+| **01** | [01-architecture.md](./01-architecture.md) | System topology, process lifecycle, dual-engine proxy supervisor, `/ws` vs `/ws/raw`, latency/RAM budgets, failure modes | `macos/`, `proxy/`, `windows/` | Implemented |
+| **02** | [02-wire-protocol-and-filter.md](./02-wire-protocol-and-filter.md) | OverlayPlugin WebSocket protocol, `O(1)` zero-regex pre-filter (`KEPT_CHAT_CODES`, `KEPT_PLAYER_ABILITIES`, low-HP `38`/`39` pass-through), Rust ↔ Swift parity contract, `/health` & `/stats` | `proxy/src/filter.rs`, `macos/Sources/BuiltInProxy.swift`, `proxy/src/server.rs` | Implemented |
+| **03** | [03-macos-overlay-host.md](./03-macos-overlay-host.md) | macOS AppKit `NSPanel` + optional `WKWebView` host, Control Panel, Cactbot Settings, global hotkey (`⌃⌥⌘L`), smart auto-hide, `AVSpeechSynthesizer` TTS, synthesized chimes, offline `/cactbot/*` hosting, `config.json` schema, Swift 6 concurrency | `macos/Sources/*.swift` | Implemented |
+| **04** | [04-build-test-and-ops.md](./04-build-test-and-ops.md) | Build toolchains, `Makefile` targets, Rust/Swift/JSC verification matrix, Homebrew Cask / Scoop / Inno Setup / one-line installer release operations, XIV on Mac + IINACT integration | `Makefile`, `.github/workflows/release.yml`, `Casks/`, `bucket/`, `scripts/install.*` | Implemented |
+| **05** | [05-roadmap-phase2-and-beyond.md](./05-roadmap-phase2-and-beyond.md) | Delivery history (Phases 1–3 + Windows) and explicit project boundaries / non-goals (never patch or reverse-engineer `ffxiv_dx11.exe`) | Repo-wide | Implemented |
+| **06** | [06-phase3-engine-and-hud.md](./06-phase3-engine-and-hud.md) | Split IR (v2) schema (`index.json` + `zones/<id>.json`), `compile_cactbot_ir.py` (`mergeWithUpstream: true`, `overrideTimelineFile: true`, escaped-quote parsing), Rust ↔ Swift trigger & timeline engines, two-phase `delaySeconds`, `__aetherMatchesNetRegex`, real-time player HP/inCombat/party sync, 22-lineType ACT field parity, Native HUD & Native DPS Meter | `scripts/compile_cactbot_ir.py`, `macos/Sources/NativeEngine.swift`, `macos/Sources/JSCTriggerRunner.swift`, `proxy/src/engine.rs`, `proxy/src/js_runner.rs`, `cactbot-user/raidboss/` | Implemented |
+| **07** | [07-windows-host.md](./07-windows-host.md) | Pure-Rust zero-WebView Windows x64 host (`AetherGlass.exe`) for ACT + OverlayPlugin WSServer, Win32 layered HUD + DPS Meter, SAPI 5 TTS, PCM chimes, System Tray + `Ctrl+Alt+L`, `ffxiv_dx11.exe` auto-hide, Inno Setup installer | `windows/src/*.rs`, `windows/installer.iss` | Implemented |
+
+---
+
+## 2. Reading Order by Task Type
+
+| If You Are Working On… | Read These Specs First (In Order) |
+| :--- | :--- |
+| **First-time onboarding / repo orientation** | `../AGENTS.md` → `INDEX.md` → `01-architecture.md` |
+| **Cactbot triggers, overlays, or timelines (`cactbot-user/`, `compile_cactbot_ir.py`)** | `06-phase3-engine-and-hud.md` → `02-wire-protocol-and-filter.md` |
+| **Trigger engine / JS runtime (`NativeEngine.swift`, `JSCTriggerRunner.swift`, `engine.rs`, `js_runner.rs`)** | `06-phase3-engine-and-hud.md` → `02-wire-protocol-and-filter.md` → `01-architecture.md` |
+| **WebSocket proxy or log filter (`filter.rs`, `server.rs`, `BuiltInProxy.swift`)** | `02-wire-protocol-and-filter.md` → `01-architecture.md` |
+| **macOS UI, overlays, HUD, DPS meter, TTS, or audio (`macos/Sources/`)** | `03-macos-overlay-host.md` → `06-phase3-engine-and-hud.md` → `04-build-test-and-ops.md` |
+| **Windows native app or installer (`windows/`)** | `07-windows-host.md` → `06-phase3-engine-and-hud.md` → `04-build-test-and-ops.md` |
+| **CI, releases, Homebrew Cask, Scoop, or install scripts** | `04-build-test-and-ops.md` → `07-windows-host.md` |
+
+---
+
+## 3. Recent Contract Milestones (Post-Phase 3)
+
+| Release | Contract Change | Affected Specs |
+| :--- | :--- | :--- |
+| `v0.7.5` | Distribution packaging: Homebrew Cask (`Casks/aetherglass.rb`), Scoop bucket (`bucket/aetherglass.json`), Windows Inno Setup wizard (`windows/installer.iss`), SHA-256 verified installers (`scripts/install.sh`, `scripts/install.ps1`), automated release manifest bumps | `04`, `07` |
+| `v0.7.6` | Full `ActorControl` (`33` + `data0` / `syncParam1`), `NameToggle` (`34`), `SystemLogMessage` (`41`), `NpcYell` (`266`), `BattleTalk2` (`267`), `ActorMove` (`270`), and `HeadMarker.data0` support across compiler + Swift/Rust engines | `02`, `06` |
+| `v0.7.7` | Additive `mergeWithUpstream: true` & `overrideTimelineFile: true` compiler overlay support; full `RaidbossData` compatibility shim (`data.options`, `data.triggerSetConfig`, `ShortName`, `CanCleanse`/`CanStun`/`CanSilence`/`CanFeint`/`CanAddle`) | `06` |
+| `v0.7.8` | Zero-overhead low-HP (`1..99`) pass-through on `38`/`39` in both proxies + real-time `data.currentHP`/`data.maxHP` tracking (`onPlayerChangedEvent`, `38`, `39`, `21`/`22`) | `02`, `06` |
+| `v0.7.9` | True two-phase `delaySeconds` execution (`__aetherRunTrigger` + `__aetherResumeTrigger`), universal `__aetherMatchesNetRegex` enforcement, 22-lineType ACT field parity (including `261` dynamic `pair*`, `264` coords, `266` `npcYellId`, `267` `instanceContentTextId`, `04`/`25`/`272`/`274`), `data.inCombat`, `data.CanSleep`, `data.party.nameFromId`/`nameToRole_`/`details`, and native `35` `targetSelfOnly` fix | `02`, `06`, `07` |
+| `v0.8.0+` | Escaped-quote parsing (`\'`/`\"`) in `compile_cactbot_ir.py` + game-wide pristine strategy audit across all 425 duties (`02-arr` through `07-dt`) | `06` |

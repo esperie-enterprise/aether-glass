@@ -71,6 +71,16 @@
     triggers: [
       // ------------------------ Faust Z -------------------------
       {
+        id: 'A9S Faust Z Kaltstrahl',
+        type: 'Ability',
+        netRegex: { source: 'Faust Z', id: '1A2B', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Faust Z Tank Cleave (Kaltstrahl) — Stay Out of Front!' },
+        },
+      },
+      {
         id: 'A9S Faust Z Enrage',
         type: 'StartsUsing',
         netRegex: { source: 'Faust Z', id: '1A2D', capture: false },

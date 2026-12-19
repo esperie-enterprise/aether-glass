@@ -1,5 +1,7 @@
 # AetherGlass Authoritative Specifications
 
+> See **[INDEX.md](./INDEX.md)** for the full task-based reading order, code-to-spec ownership matrix, and contract milestone log, and **[../AGENTS.md](../AGENTS.md)** for the repository topology, ontology, and taxonomy.
+
 This `specs/` directory is the **single source of truth** for `aether-glass` (`AetherGlass.app` + `aether-proxy`). Every human contributor and AI agent working in this repository MUST read the relevant specs before making architectural, protocol, filter, or UI changes, and MUST update the corresponding spec in the same commit whenever behavior or contracts change.
 
 ## Mission

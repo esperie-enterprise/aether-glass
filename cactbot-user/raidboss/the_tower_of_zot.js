@@ -74,6 +74,7 @@
               return output.fireOrb({ num: data.orbs.get('Fire') });
             else if (data.orbs.has('Bio'))
               return output.bioOrb({ num: data.orbs.get('Bio') });
+            return matches.id === blizzard ? output.dodgeIceCones() : output.dodgeThunderCircles();
           } else if (matches.id === fire) {
             if (data.orbs.has('Bio'))
               return output.fireThenBio({ num: data.orbs.get('Bio') });
@@ -91,6 +92,8 @@
           bioOrb: { en: 'Dodge Spell => Go Behind Orb ${num} (Cone!)' },
           fireThenBio: { en: 'Get Under Boss => Then Behind Orb ${num}' },
           bioThenFire: { en: 'Get Behind Boss => Then Under Orb ${num}' },
+          dodgeIceCones: { en: 'Stand Between Ice Cones' },
+          dodgeThunderCircles: { en: 'Dodge Traveling Lightning Circles (Stand Diagonal)' },
           getUnder: Outputs.getUnder,
           getBehind: Outputs.getBehind,
         },

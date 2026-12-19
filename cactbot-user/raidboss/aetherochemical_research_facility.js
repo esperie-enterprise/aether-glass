@@ -74,6 +74,26 @@
           text: { en: 'Get Behind Regula (Wide Frontal Cone)' },
         },
       },
+      {
+        id: 'Facility Regula Aetherochemical Grenado',
+        type: 'StartsUsing',
+        netRegex: { id: '10E2', source: 'Magitek Turret II', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Aetherochemical Grenado — Dodge Turret Circle AoE!' },
+        },
+      },
+      {
+        id: 'Facility Regula Turret Self-Detonate',
+        type: 'StartsUsing',
+        netRegex: { id: '10E3', source: ['Magitek Turret I', 'Magitek Turret II'], capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Turret Self-Detonate — Burn Turrets Fast / Mitigate!' },
+        },
+      },
 
       // ----------------------- Harmachis ------------------------
       {
@@ -178,6 +198,26 @@
         netRegex: { id: ['10FA', '1381'], source: ['Igeyorhm', 'Lahabrea'], capture: false },
         suppressSeconds: 3,
         response: Responses.aoe(),
+      },
+      {
+        id: 'Facility Ascians Dark Blizzard II',
+        type: 'StartsUsing',
+        netRegex: { id: '10F2', source: 'Igeyorhm', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dark Blizzard II — Dodge Ice Circle AoEs!' },
+        },
+      },
+      {
+        id: 'Facility Ascians Dark Fire II',
+        type: 'StartsUsing',
+        netRegex: { id: '10F7', source: 'Lahabrea', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dark Fire II — Dodge Fire Circles (Watch Ice Floor)!' },
+        },
       },
 
       // ---------------------- Ascian Prime ----------------------

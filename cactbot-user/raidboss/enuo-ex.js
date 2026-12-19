@@ -594,6 +594,20 @@
           chasingPuddle: { en: '12x Chasing Puddle on YOU — Kite Cleanly Along Edge!' },
         },
       },
+      {
+        id: 'EnuoEx Nothingness',
+        type: 'StartsUsing',
+        netRegex: {
+          id: 'C361',
+          source: ['Aggressive Shadow', 'Soothing Shadow', 'Protective Shadow'],
+          capture: false,
+        },
+        suppressSeconds: 6,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dodge Shadow Add Line AoEs & Burn Remaining Adds' },
+        },
+      },
     ],
   });
 })();
