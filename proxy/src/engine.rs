@@ -5,7 +5,7 @@
 //! execution (`feature = "js"`) for O(1)-guarded stateful triggers.
 
 #[cfg(feature = "js")]
-use crate::js_runner::JsTriggerRunner;
+use crate::js_runner::{JsEvalResult, JsTriggerRunner};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -143,6 +143,7 @@ fn default_window() -> f64 {
 
 #[derive(Debug, Clone)]
 pub struct PartyMember {
+    pub id: String,
     pub name: String,
     pub job: String,
     pub role: String,
@@ -291,6 +292,8 @@ pub struct AetherEngine {
     primary_player_role: String,
     party_members: Vec<PartyMember>,
     suppress_until: HashMap<String, f64>,
+    #[cfg(feature = "js")]
+    pending_js_triggers: Vec<(f64, u64)>,
     timeline_active: bool,
     timeline_elapsed: f64,
     timeline_anchor_wall: f64,
@@ -316,6 +319,8 @@ impl AetherEngine {
             primary_player_role: "dps".to_string(),
             party_members: Vec::new(),
             suppress_until: HashMap::new(),
+            #[cfg(feature = "js")]
+            pending_js_triggers: Vec::new(),
             timeline_active: false,
             timeline_elapsed: 0.0,
             timeline_anchor_wall: 0.0,
@@ -516,11 +521,49 @@ impl AetherEngine {
 
     fn reset_fight(&mut self) {
         self.suppress_until.clear();
+        #[cfg(feature = "js")]
+        self.pending_js_triggers.clear();
         self.timeline_active = false;
         self.timeline_elapsed = 0.0;
         self.timeline_anchor_wall = 0.0;
         #[cfg(feature = "js")]
-        self.js_runner.reset_fight_data();
+        {
+            self.js_runner.update_in_combat(false);
+            self.js_runner.reset_fight_data();
+        }
+    }
+
+    /// Flushes any due delayed JS triggers whose `delaySeconds` elapsed by `now_secs`.
+    pub fn flush_pending_triggers(&mut self, now_secs: f64) -> Vec<HudEvent> {
+        #[cfg(not(feature = "js"))]
+        {
+            let _ = now_secs;
+            return Vec::new();
+        }
+        #[cfg(feature = "js")]
+        {
+            if self.pending_js_triggers.is_empty() {
+                return Vec::new();
+            }
+            let mut due = Vec::new();
+            let mut remaining = Vec::new();
+            for item in self.pending_js_triggers.drain(..) {
+                if item.0 <= now_secs {
+                    due.push(item);
+                } else {
+                    remaining.push(item);
+                }
+            }
+            self.pending_js_triggers = remaining;
+            due.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut out = Vec::new();
+            for (_, token) in due {
+                if let Some(ev) = self.js_runner.resume_delayed_trigger(token) {
+                    out.push(ev);
+                }
+            }
+            out
+        }
     }
 
     fn sync_party_to_js(&mut self) {
@@ -620,15 +663,21 @@ impl AetherEngine {
                             continue;
                         }
                         let job_id = item.get("job").and_then(Value::as_u64).unwrap_or(0) as u32;
+                        let member_id = item
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         let (job, role) = resolve_job_id(job_id);
+                        let is_me = self.primary_player_name.as_deref() == Some(name)
+                            || (!member_id.is_empty()
+                                && self.primary_player_id.as_deref() == Some(member_id.as_str()));
                         members.push(PartyMember {
+                            id: member_id,
                             name: name.to_string(),
                             job: job.to_string(),
                             role: role.to_string(),
                         });
-                        let is_me = self.primary_player_name.as_deref() == Some(name)
-                            || item.get("id").and_then(Value::as_str)
-                                == self.primary_player_id.as_deref();
                         if is_me {
                             self.primary_player_job = job.to_string();
                             self.primary_player_role = role.to_string();
@@ -815,11 +864,22 @@ impl AetherEngine {
                 }
             }
         }
-        if code == "260" && fields.get(2).copied() == Some("0") {
-            self.reset_fight();
-            out.push(HudEvent::Clear);
-            return out;
+        if code == "260" {
+            match fields.get(2).copied() {
+                Some("0") => {
+                    self.reset_fight();
+                    out.push(HudEvent::Clear);
+                    return out;
+                }
+                Some("1") => {
+                    #[cfg(feature = "js")]
+                    self.js_runner.update_in_combat(true);
+                }
+                _ => {}
+            }
         }
+
+        out.extend(self.flush_pending_triggers(now_secs));
 
         let bucket_key = if code == "22" { "21" } else { code };
 
@@ -887,8 +947,16 @@ impl AetherEngine {
                 .unwrap_or_default();
 
             for js_idx in matched_js_indices {
-                if let Some(ev) = self.js_runner.evaluate_trigger(js_idx, code, fields, raw_line) {
-                    out.push(ev);
+                match self
+                    .js_runner
+                    .evaluate_trigger(js_idx, code, fields, raw_line)
+                {
+                    JsEvalResult::None => {}
+                    JsEvalResult::Alert(ev) => out.push(ev),
+                    JsEvalResult::Delayed { delay_secs, token } => {
+                        self.pending_js_triggers
+                            .push((now_secs + delay_secs, token));
+                    }
                 }
             }
         }
@@ -1023,6 +1091,7 @@ fn trigger_matches(
             "20" | "21" | "22" => (6, 7),
             "26" | "30" => (7, 8),
             "27" => (2, 3),
+            "35" => (4, 5),
             _ => (6, 7),
         };
         let id_match = primary_id
@@ -1257,5 +1326,144 @@ mod tests {
 
         let wipe = engine.process_raw_line("33|2026-12-19T13:17:00Z|80030068|4000000F|00|00|00|00", 50.0);
         assert_eq!(wipe, vec![HudEvent::Clear]);
+    }
+
+    #[cfg(feature = "js")]
+    #[test]
+    fn verifies_delayed_collectors_netregex_and_extended_fields() {
+        let ir = r#"{
+          "version": 1,
+          "zones": [{
+            "zoneId": 9999,
+            "zoneName": "Systemic Audit Arena",
+            "hasComplexTriggers": false,
+            "jsPreamble": "var __aetherInitData = () => ({ marks: [], flag: '' }); __aetherResetData();",
+            "triggers": [
+              {
+                "id": "Native Self Tether",
+                "lineType": "35",
+                "tetherIds": ["0054"],
+                "nonPlayerSourceOnly": false,
+                "targetSelfOnly": true,
+                "suppressSeconds": 0,
+                "delaySeconds": 0,
+                "level": "alert",
+                "text": "Stretch Tether",
+                "durationSeconds": 4
+              }
+            ],
+            "jsTriggers": [
+              {
+                "id": "Collect Mark",
+                "lineType": "27",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'Collect Mark', type: 'HeadMarker', netRegex: { id: '00AA' }, preRun: (data, matches) => { data.marks.push(matches.target); } }"
+              },
+              {
+                "id": "Delayed Announce",
+                "lineType": "27",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'Delayed Announce', type: 'HeadMarker', netRegex: { id: '00AA' }, suppressSeconds: 5, delaySeconds: 0.5, alertText: (data) => 'Marks=' + data.marks.length + ':' + data.inCombat + ':' + data.party.nameFromId('10000001'), run: (data) => { data.marks = []; } }"
+              },
+              {
+                "id": "MapEffect Guarded",
+                "lineType": "257",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'MapEffect Guarded', type: 'MapEffect', netRegex: { flags: '00020001', location: '04' }, alertText: () => 'MapEffect OK' }"
+              },
+              {
+                "id": "AbilityExtra Coords",
+                "lineType": "264",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'AbilityExtra Coords', type: 'AbilityExtra', netRegex: { id: 'AAAA' }, alertText: (_d, m) => 'XY=' + m.x + ',' + m.y }"
+              },
+              {
+                "id": "NpcYell Filter",
+                "lineType": "266",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'NpcYell Filter', type: 'NpcYell', netRegex: { npcNameId: '3482', npcYellId: '1234' }, alertText: (_d, m) => 'Yell=' + m.npcYellId }"
+              },
+              {
+                "id": "BattleTalk2 Filter",
+                "lineType": "267",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'BattleTalk2 Filter', type: 'BattleTalk2', netRegex: { instanceContentTextId: '48AE' }, alertText: (_d, m) => 'Talk=' + m.instanceContentTextId }"
+              },
+              {
+                "id": "CombatantMemory Pairs",
+                "lineType": "261",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'CombatantMemory Pairs', type: 'CombatantMemory', netRegex: { change: 'Add', pairBNpcID: '9876' }, alertText: (_d, m) => 'MemX=' + m.pairPosX }"
+              },
+              {
+                "id": "NameToggle Filter",
+                "lineType": "34",
+                "nonPlayerSourceOnly": false,
+                "jsSource": "{ id: 'NameToggle Filter', type: 'NameToggle', netRegex: { name: 'Looming Shadow', toggle: '01' }, alertText: () => 'Add Spawned' }"
+              }
+            ],
+            "timeline": []
+          }]
+        }"#;
+
+        let mut engine = AetherEngine::from_json(ir).unwrap();
+        engine.process_ws_message(
+            r#"{"type":"ChangePrimaryPlayer","charID":268435457,"charName":"Hero One"}"#,
+            0.1,
+        );
+        engine.process_ws_message(
+            r#"{"type":"PartyChanged","party":[{"id":"10000001","name":"Hero One","job":21,"inParty":true}]}"#,
+            0.2,
+        );
+        engine.process_raw_line("01|ts|270F|Systemic Audit Arena|h", 1.0);
+        engine.process_raw_line("260|ts|1|h", 1.1); // inCombat = true
+
+        // 1. Delayed collector: 3 markers arrive over 0.3s; delayed alert must fire at t+0.5 with ALL 3!
+        assert!(engine.process_raw_line("27|ts|10000001|Hero One|0|0|00AA|00", 10.0).is_empty());
+        assert!(engine.process_raw_line("27|ts|10000002|Hero Two|0|0|00AA|00", 10.1).is_empty());
+        assert!(engine.process_raw_line("27|ts|10000003|Hero Three|0|0|00AA|00", 10.3).is_empty());
+        assert!(engine.flush_pending_triggers(10.4).is_empty());
+        let delayed = engine.flush_pending_triggers(10.55);
+        assert!(delayed
+            .iter()
+            .any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "Marks=3:true:Hero One")));
+
+        // 2. MapEffect netRegex filtering
+        assert!(engine.process_raw_line("257|ts|8003|00080004|04|0|0", 11.0).is_empty());
+        let me_ok = engine.process_raw_line("257|ts|8003|00020001|04|0|0", 11.1);
+        assert!(me_ok.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "MapEffect OK")));
+
+        // 3. AbilityExtra 264 exact x/y indices (6, 7)
+        let ae = engine.process_raw_line("264|ts|40001111|AAAA|99|1|112.5|87.5|0.0|1.57|40001111", 12.0);
+        assert!(ae.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "XY=112.5,87.5")));
+
+        // 4. NpcYell 266 npcYellId filtering
+        assert!(engine.process_raw_line("266|ts|40001111|3482|9999", 13.0).is_empty());
+        let ny = engine.process_raw_line("266|ts|40001111|3482|1234", 13.1);
+        assert!(ny.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "Yell=1234")));
+
+        // 5. BattleTalk2 267 instanceContentTextId at index 5
+        assert!(engine.process_raw_line("267|ts|40001111|8003|1234|FFFF|5000", 14.0).is_empty());
+        let bt = engine.process_raw_line("267|ts|40001111|8003|1234|48AE|5000", 14.1);
+        assert!(bt.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "Talk=48AE")));
+
+        // 6. CombatantMemory 261 dynamic pair* fields
+        let cm = engine.process_raw_line("261|ts|Add|40001234|BNpcID|9876|PosX|105.0|PosY|95.0", 15.0);
+        assert!(cm.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "MemX=105.0")));
+
+        // 7. NameToggle 34 name + toggle filtering
+        assert!(engine.process_raw_line("34|ts|40001111|Looming Shadow|40001111|Looming Shadow|00", 16.0).is_empty());
+        let nt = engine.process_raw_line("34|ts|40001111|Looming Shadow|40001111|Looming Shadow|01", 16.1);
+        assert!(nt.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "Add Spawned")));
+
+        // 8. Native Tether 35 targetSelfOnly uses indices (4, 5)
+        assert!(engine.process_raw_line("35|ts|40001111|Boss|10000002|Hero Two|0|0|0054", 17.0).is_empty());
+        let te = engine.process_raw_line("35|ts|40001111|Boss|10000001|Hero One|0|0|0054", 17.1);
+        assert!(te.iter().any(|e| matches!(e, HudEvent::Alert { text, .. } if text == "Stretch Tether")));
+
+        // 9. Wipe cancels pending delayed triggers cleanly
+        assert!(engine.process_raw_line("27|ts|10000001|Hero One|0|0|00AA|00", 20.0).is_empty());
+        engine.process_raw_line("33|ts|8003|4000000F|00|00|00|00", 20.2);
+        assert!(engine.flush_pending_triggers(21.0).is_empty());
     }
 }

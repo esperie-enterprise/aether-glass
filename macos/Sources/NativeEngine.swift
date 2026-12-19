@@ -195,6 +195,8 @@ final class NativeEngine {
     private var primaryPlayerName: String?
     private var partyMembers: [PartyMemberInfo] = []
     private var suppressUntil: [String: Double] = [:]
+    private var pendingJSTriggers: [(fireAt: Double, token: Int)] = []
+    private var fightGeneration: Int = 0
     private var timelineActive = false
     private var timelineElapsed = 0.0
     private var timelineAnchorWall: Double = 0.0
@@ -393,11 +395,35 @@ final class NativeEngine {
     }
 
     func resetFight() {
+        fightGeneration &+= 1
+        pendingJSTriggers.removeAll()
         suppressUntil.removeAll()
         timelineActive = false
         timelineElapsed = 0.0
         timelineAnchorWall = 0.0
+        jscRunner.updateInCombat(false)
         jscRunner.resetFightData()
+    }
+
+    func flushPendingJSTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
+        guard !pendingJSTriggers.isEmpty else { return }
+        var due: [(fireAt: Double, token: Int)] = []
+        var remaining: [(fireAt: Double, token: Int)] = []
+        for item in pendingJSTriggers {
+            if item.fireAt <= nowSecs {
+                due.append(item)
+            } else {
+                remaining.append(item)
+            }
+        }
+        guard !due.isEmpty else { return }
+        pendingJSTriggers = remaining
+        due.sort { $0.fireAt < $1.fireAt }
+        for item in due {
+            if let payload = jscRunner.resumeDelayedTrigger(token: item.token) {
+                onEvent?(.alert(payload))
+            }
+        }
     }
 
     private func currentElapsed(nowSecs: Double) -> Double {
@@ -461,9 +487,10 @@ final class NativeEngine {
                     let inParty = (item["inParty"] as? Bool) ?? true
                     guard inParty, let name = item["name"] as? String, !name.isEmpty else { continue }
                     let jobId = (item["job"] as? Int) ?? 0
+                    let memberId = (item["id"] as? String) ?? ""
                     let resolved = FFXIVJobs.resolve(jobId: jobId)
-                    members.append(PartyMemberInfo(name: name, job: resolved.job, role: resolved.role))
-                    if name == primaryPlayerName || (item["id"] as? String) == primaryPlayerId {
+                    members.append(PartyMemberInfo(id: memberId, name: name, job: resolved.job, role: resolved.role))
+                    if name == primaryPlayerName || memberId == primaryPlayerId {
                         primaryPlayerJob = resolved.job
                         primaryPlayerRole = resolved.role
                     }
@@ -588,11 +615,17 @@ final class NativeEngine {
                 return
             }
         }
-        if code == "260", fields.count > 2, fields[2] == "0" {
-            resetFight()
-            onEvent?(.clear)
-            return
+        if code == "260", fields.count > 2 {
+            if fields[2] == "0" {
+                resetFight()
+                onEvent?(.clear)
+                return
+            } else if fields[2] == "1" {
+                jscRunner.updateInCombat(true)
+            }
         }
+
+        flushPendingJSTriggers(nowSecs: nowSecs)
 
         guard let zone = activeZone else { return }
 
@@ -622,13 +655,24 @@ final class NativeEngine {
         if let jsBucket = zone.jsTriggersByType[bucketKey] {
             for jtrig in jsBucket {
                 guard jsTriggerPreFilterMatches(jtrig, code: code, fields: fields, rawLine: rawLine) else { continue }
-                if let payload = jscRunner.evaluateTrigger(
+                switch jscRunner.evaluateTrigger(
                     index: jtrig.jsIndex,
                     code: code,
                     fields: fields,
                     rawLine: rawLine
                 ) {
+                case .none:
+                    break
+                case .alert(let payload):
                     onEvent?(.alert(payload))
+                case .delayed(let delaySec, let token):
+                    let fireAt = nowSecs + delaySec
+                    pendingJSTriggers.append((fireAt: fireAt, token: token))
+                    let gen = fightGeneration
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delaySec) { [weak self] in
+                        guard let self, self.fightGeneration == gen else { return }
+                        self.flushPendingJSTriggers(nowSecs: max(Date().timeIntervalSince1970, fireAt))
+                    }
                 }
             }
         }
@@ -719,6 +763,7 @@ final class NativeEngine {
             case "20", "21", "22": (tidIdx, tnameIdx) = (6, 7)
             case "26", "30": (tidIdx, tnameIdx) = (7, 8)
             case "27": (tidIdx, tnameIdx) = (2, 3)
+            case "35": (tidIdx, tnameIdx) = (4, 5)
             default: (tidIdx, tnameIdx) = (6, 7)
             }
             let idMatch = primaryPlayerId != nil && fields.count > tidIdx && fields[tidIdx] == primaryPlayerId

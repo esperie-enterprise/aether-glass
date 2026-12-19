@@ -2,9 +2,23 @@ import Foundation
 import JavaScriptCore
 
 struct PartyMemberInfo: Sendable {
+    let id: String
     let name: String
     let job: String
     let role: String // "tank" | "healer" | "dps"
+
+    init(id: String = "", name: String, job: String, role: String) {
+        self.id = id
+        self.name = name
+        self.job = job
+        self.role = role
+    }
+}
+
+enum JSTriggerEvalResult {
+    case none
+    case alert(HudAlertPayload)
+    case delayed(delaySeconds: Double, token: Int)
 }
 
 /// Executes O(1)-pre-filtered stateful cactbot triggers lazily inside Apple's native
@@ -19,6 +33,7 @@ final class JSCTriggerRunner {
     private var lastParty: [PartyMemberInfo] = []
     private var lastCurrentHP: Int = 0
     private var lastMaxHP: Int = 0
+    private var lastInCombat: Bool = false
 
     func loadZone(
         preamble: String?,
@@ -92,15 +107,25 @@ final class JSCTriggerRunner {
         }
     }
 
+    func updateInCombat(_ inCombat: Bool) {
+        self.lastInCombat = inCombat
+        if let ctx = context, let fn = ctx.objectForKeyedSubscript("__aetherSetInCombat") {
+            fn.call(withArguments: [inCombat])
+        }
+    }
+
     private func syncStateToJS(in ctx: JSContext) {
         let payload: [[String: String]] = lastParty.map {
-            ["name": $0.name, "job": $0.job, "role": $0.role]
+            ["id": $0.id, "name": $0.name, "job": $0.job, "role": $0.role]
         }
         if let fn = ctx.objectForKeyedSubscript("__aetherSyncParty") {
             fn.call(withArguments: [lastMe, lastJob, lastRole, payload])
         }
         if lastCurrentHP > 0 || lastMaxHP > 0, let hpFn = ctx.objectForKeyedSubscript("__aetherUpdateHP") {
             hpFn.call(withArguments: [lastCurrentHP, lastMaxHP])
+        }
+        if let icFn = ctx.objectForKeyedSubscript("__aetherSetInCombat") {
+            icFn.call(withArguments: [lastInCombat])
         }
     }
 
@@ -109,21 +134,46 @@ final class JSCTriggerRunner {
         code: String,
         fields: [String],
         rawLine: String
-    ) -> HudAlertPayload? {
-        guard let ctx = context, index >= 0, index < compiledCount else { return nil }
+    ) -> JSTriggerEvalResult {
+        guard let ctx = context, index >= 0, index < compiledCount else { return .none }
 
         let matches = Self.buildMatchesDict(code: code, fields: fields, rawLine: rawLine)
         guard let evalFn = ctx.objectForKeyedSubscript("__aetherRunTrigger"),
               let result = evalFn.call(withArguments: [index, matches]),
               !result.isNull, !result.isUndefined,
-              let dict = result.toDictionary() as? [String: Any],
-              let text = dict["text"] as? String,
-              !text.isEmpty
+              let dict = result.toDictionary() as? [String: Any]
+        else {
+            return .none
+        }
+
+        if let isDelayed = dict["delayed"] as? Bool, isDelayed,
+           let delay = dict["delay"] as? Double,
+           let token = dict["token"] as? Int
+        {
+            return .delayed(delaySeconds: delay, token: token)
+        }
+
+        if let payload = Self.parseAlertDict(dict, fallbackId: "jsc-\(index)") {
+            return .alert(payload)
+        }
+        return .none
+    }
+
+    func resumeDelayedTrigger(token: Int) -> HudAlertPayload? {
+        guard let ctx = context,
+              let resumeFn = ctx.objectForKeyedSubscript("__aetherResumeTrigger"),
+              let result = resumeFn.call(withArguments: [token]),
+              !result.isNull, !result.isUndefined,
+              let dict = result.toDictionary() as? [String: Any]
         else {
             return nil
         }
+        return Self.parseAlertDict(dict, fallbackId: "jsc-delayed-\(token)")
+    }
 
-        let id = (dict["id"] as? String) ?? "jsc-\(index)"
+    private static func parseAlertDict(_ dict: [String: Any], fallbackId: String) -> HudAlertPayload? {
+        guard let text = dict["text"] as? String, !text.isEmpty else { return nil }
+        let id = (dict["id"] as? String) ?? fallbackId
         let lvlStr = (dict["level"] as? String) ?? "alert"
         let level = HudAlertLevel(rawValue: lvlStr) ?? .alert
         let ttl = (dict["duration"] as? Double) ?? 4.0
@@ -144,8 +194,11 @@ final class JSCTriggerRunner {
         func f(_ i: Int) -> String { i < fields.count ? fields[i] : "" }
         var m: [String: String] = ["type": code, "timestamp": f(1), "line": rawLine]
         switch code {
-        case "03": // AddedCombatant
-            m["id"] = f(2); m["name"] = f(3); m["job"] = f(4); m["npcNameId"] = f(9); m["npcBaseId"] = f(10)
+        case "03", "04": // AddedCombatant / RemovedCombatant
+            m["id"] = f(2); m["name"] = f(3); m["job"] = f(4); m["level"] = f(5)
+            m["ownerId"] = f(6); m["worldId"] = f(7); m["world"] = f(8)
+            m["npcNameId"] = f(9); m["npcBaseId"] = f(10)
+            m["currentHp"] = f(11); m["hp"] = f(12); m["currentMp"] = f(13); m["mp"] = f(14)
             m["x"] = f(17); m["y"] = f(18); m["z"] = f(19); m["heading"] = f(20)
         case "20": // StartsUsing
             m["sourceId"] = f(2); m["source"] = f(3)
@@ -157,13 +210,20 @@ final class JSCTriggerRunner {
             m["sourceId"] = f(2); m["source"] = f(3)
             m["id"] = f(4); m["ability"] = f(5)
             m["targetId"] = f(6); m["target"] = f(7)
+            m["flags"] = f(8); m["damage"] = f(9)
+            m["targetCurrentHp"] = f(24); m["targetMaxHp"] = f(25)
+            m["targetX"] = f(30); m["targetY"] = f(31); m["targetZ"] = f(32); m["targetHeading"] = f(33)
+            m["currentHp"] = f(34); m["maxHp"] = f(35)
             m["x"] = f(40); m["y"] = f(41); m["z"] = f(42); m["heading"] = f(43)
+            m["sequence"] = f(44); m["targetIndex"] = f(45); m["targetCount"] = f(46)
+        case "25": // WasDefeated
+            m["targetId"] = f(2); m["target"] = f(3); m["sourceId"] = f(4); m["source"] = f(5)
         case "26", "30": // GainsEffect / LosesEffect
             m["effectId"] = f(2); m["effect"] = f(3)
             m["duration"] = f(4)
             m["sourceId"] = f(5); m["source"] = f(6)
             m["targetId"] = f(7); m["target"] = f(8)
-            m["count"] = f(9)
+            m["count"] = f(9); m["targetMaxHp"] = f(10); m["sourceMaxHp"] = f(11)
         case "27": // HeadMarker
             m["targetId"] = f(2); m["target"] = f(3); m["id"] = f(6); m["data0"] = f(7)
         case "33": // ActorControl
@@ -179,21 +239,50 @@ final class JSCTriggerRunner {
             m["instance"] = f(2); m["id"] = f(3)
             m["param0"] = f(4); m["param1"] = f(5); m["param2"] = f(6)
         case "257": // MapEffect
-            m["flags"] = f(3); m["location"] = f(4)
-        case "263", "264": // StartsUsingExtra / AbilityExtra
+            m["instance"] = f(2); m["flags"] = f(3); m["location"] = f(4)
+            m["data0"] = f(5); m["data1"] = f(6)
+        case "261": // CombatantMemory (dynamic key-value pairs starting at fields[4])
+            m["change"] = f(2); m["id"] = f(3)
+            var i = 4
+            while i + 1 < fields.count {
+                let k = fields[i]
+                if !k.isEmpty {
+                    let v = fields[i + 1]
+                    m["pair" + k] = v
+                    if k == "PosX" { m["x"] = v }
+                    else if k == "PosY" { m["y"] = v }
+                    else if k == "PosZ" { m["z"] = v }
+                    else if k == "Heading" { m["heading"] = v }
+                }
+                i += 2
+            }
+        case "263": // StartsUsingExtra
             m["sourceId"] = f(2); m["id"] = f(3)
             m["x"] = f(4); m["y"] = f(5); m["z"] = f(6); m["heading"] = f(7)
+        case "264": // AbilityExtra
+            m["sourceId"] = f(2); m["id"] = f(3)
+            m["globalEffectCounter"] = f(4); m["dataFlag"] = f(5)
+            m["x"] = f(6); m["y"] = f(7); m["z"] = f(8); m["heading"] = f(9)
+            m["animationTargetId"] = f(10)
         case "266": // NpcYell
-            m["npcId"] = f(2); m["npcNameId"] = f(3); m["yellId"] = f(4)
+            m["npcId"] = f(2); m["npcNameId"] = f(3); m["npcYellId"] = f(4); m["yellId"] = f(4)
         case "267": // BattleTalk2
-            m["npcId"] = f(2); m["instanceContentTextId"] = f(3)
+            m["npcId"] = f(2); m["instance"] = f(3); m["npcNameId"] = f(4)
+            m["instanceContentTextId"] = f(5); m["displayMs"] = f(6)
         case "270": // ActorMove
-            m["id"] = f(2); m["heading"] = f(3); m["moveType"] = f(4)
+            m["id"] = f(2); m["heading"] = f(3); m["moveType"] = f(5)
             m["x"] = f(6); m["y"] = f(7); m["z"] = f(8)
         case "271": // ActorSetPos
             m["id"] = f(2); m["heading"] = f(3); m["x"] = f(6); m["y"] = f(7); m["z"] = f(8)
+        case "272": // SpawnNpcExtra
+            m["id"] = f(2); m["parentId"] = f(3); m["tetherId"] = f(4); m["animationState"] = f(5)
         case "273": // ActorControlExtra
-            m["id"] = f(2); m["category"] = f(3); m["param1"] = f(4); m["param2"] = f(5)
+            m["id"] = f(2); m["category"] = f(3)
+            m["param1"] = f(4); m["param2"] = f(5); m["param3"] = f(6); m["param4"] = f(7)
+        case "274": // ActorControlSelfExtra
+            m["id"] = f(2); m["category"] = f(3)
+            m["param1"] = f(4); m["param2"] = f(5); m["param3"] = f(6)
+            m["param4"] = f(7); m["param5"] = f(8); m["param6"] = f(9)
         case "00": // GameLog
             m["code"] = f(2); m["name"] = f(3); m["line"] = f(4)
         default:
@@ -420,13 +509,18 @@ final class JSCTriggerRunner {
     function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
 
     var __aetherData = {};
-    var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0 };
+    var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0, inCombat: false };
     var __aetherInitData = null;
     var __aetherSuppressUntil = {};
     var __aetherLastEmit = {};
+    var __aetherPending = {};
+    var __aetherNextToken = 1;
 
     function __aetherMakePartyObj(members) {
       var byName = {};
+      var byId = {};
+      var nameToRole = {};
+      var details = [];
       var partyNames = [];
       var tankNames = [];
       var healerNames = [];
@@ -434,6 +528,9 @@ final class JSCTriggerRunner {
       (members || []).forEach(function(m) {
         if (!m || !m.name) return;
         byName[m.name] = m;
+        if (m.id) byId[String(m.id).toUpperCase()] = m.name;
+        nameToRole[m.name] = m.role || 'dps';
+        details.push({ id: m.id || '', name: m.name, job: m.job || 'ADV', role: m.role || 'dps', inParty: true });
         partyNames.push(m.name);
         if (m.role === 'tank') tankNames.push(m.name);
         else if (m.role === 'healer') healerNames.push(m.name);
@@ -444,12 +541,15 @@ final class JSCTriggerRunner {
         tankNames: tankNames,
         healerNames: healerNames,
         dpsNames: dpsNames,
+        details: details,
+        nameToRole_: nameToRole,
         inParty: function(name) { return !!byName[name]; },
         isTank: function(name) { return !!(byName[name] && byName[name].role === 'tank'); },
         isHealer: function(name) { return !!(byName[name] && byName[name].role === 'healer'); },
         isDPS: function(name) { return !!(byName[name] && byName[name].role === 'dps'); },
         jobName: function(name) { return (byName[name] && byName[name].job) || 'ADV'; },
-        member: function(name) { return byName[name] || { name: name || '', job: 'ADV', role: 'dps' }; },
+        nameFromId: function(id) { return byId[String(id || '').toUpperCase()]; },
+        member: function(name) { return byName[name] || { id: '', name: name || '', job: 'ADV', role: 'dps' }; },
         shortName: function(name) { return (name || '').split(' ')[0]; }
       };
     }
@@ -457,6 +557,7 @@ final class JSCTriggerRunner {
     function __aetherResetData() {
       __aetherSuppressUntil = {};
       __aetherLastEmit = {};
+      __aetherPending = {};
       var initObj = (typeof __aetherInitData === 'function') ? (__aetherInitData() || {}) : {};
       __aetherData = Object.assign({}, initObj, {
         me: __partyState.me,
@@ -464,6 +565,7 @@ final class JSCTriggerRunner {
         role: __partyState.role,
         currentHP: __partyState.currentHP,
         maxHP: __partyState.maxHP,
+        inCombat: __partyState.inCombat,
         lang: 'en',
         parserLang: 'en',
         displayLang: 'en',
@@ -474,6 +576,7 @@ final class JSCTriggerRunner {
         CanCleanse: function() { return __aetherData.role === 'healer' || __aetherData.job === 'BRD'; },
         CanStun: function() { return __aetherData.role === 'tank' || __aetherData.role === 'dps'; },
         CanSilence: function() { return __aetherData.role === 'tank' || ['BRD','MCH','DNC'].indexOf(__aetherData.job) !== -1; },
+        CanSleep: function() { return ['BLM','WHM','BLU'].indexOf(__aetherData.job) !== -1; },
         CanFeint: function() { return ['MNK','DRG','NIN','SAM','RPR','VPR'].indexOf(__aetherData.job) !== -1; },
         CanAddle: function() { return ['BLM','SMN','RDM','PCT','BLU'].indexOf(__aetherData.job) !== -1; },
         StopCombat: function() {}
@@ -498,7 +601,65 @@ final class JSCTriggerRunner {
       __aetherData.maxHP = __partyState.maxHP;
     }
 
+    function __aetherSetInCombat(inCombat) {
+      __partyState.inCombat = !!inCombat;
+      __aetherData.inCombat = __partyState.inCombat;
+    }
+
     __aetherResetData();
+
+    var __HEX_ID_KEYS = {
+      id: 1, effectId: 1, command: 1, data0: 1, data1: 1, data2: 1, data3: 1,
+      param0: 1, param1: 1, param2: 1, param3: 1, param4: 1, param5: 1, param6: 1,
+      category: 1, flags: 1, location: 1, toggle: 1, count: 1, tetherId: 1,
+      npcYellId: 1, yellId: 1, instanceContentTextId: 1, code: 1
+    };
+
+    function __aetherMatchFieldValue(key, expected, actual) {
+      if (expected === undefined || expected === null) return true;
+      if (Array.isArray(expected)) {
+        for (var i = 0; i < expected.length; i++) {
+          if (__aetherMatchFieldValue(key, expected[i], actual)) return true;
+        }
+        return false;
+      }
+      if (expected instanceof RegExp) {
+        return expected.test(actual);
+      }
+      var s = String(expected);
+      if (s === '') return true;
+      if (key === 'line') {
+        try { return new RegExp(s, 'i').test(actual); } catch (_e) { return actual.indexOf(s) !== -1; }
+      }
+      var sLow = s.toLowerCase();
+      var aLow = actual.toLowerCase();
+      if (sLow === aLow) return true;
+      if (__HEX_ID_KEYS[key] && aLow !== '') {
+        if (sLow.replace(/^0+/, '') === aLow.replace(/^0+/, '')) return true;
+      }
+      if (/[|()[\].*+?^$\\]/.test(s)) {
+        try { return new RegExp('^(?:' + s + ')$', 'i').test(actual); } catch (_e) {}
+      }
+      return false;
+    }
+
+    function __aetherMatchesNetRegex(netRegex, matches) {
+      if (!netRegex) return true;
+      if (netRegex instanceof RegExp) {
+        return netRegex.test(String((matches && matches.line) || ''));
+      }
+      if (typeof netRegex !== 'object') return true;
+      var keys = Object.keys(netRegex);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k === 'capture' || k === 'type') continue;
+        var exp = netRegex[k];
+        if (exp === undefined || exp === null) continue;
+        var actual = String((matches && matches[k] !== undefined) ? matches[k] : '');
+        if (!__aetherMatchFieldValue(k, exp, actual)) return false;
+      }
+      return true;
+    }
 
     function __aetherBuildOutput(outputStrings) {
       var out = {};
@@ -518,24 +679,7 @@ final class JSCTriggerRunner {
       return out;
     }
 
-    function __aetherRunTrigger(idx, matches) {
-      var trig = __aetherTrigs[idx];
-      if (!trig) return null;
-      var nowMs = Date.now();
-      var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
-      if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
-        return null;
-      }
-      var output = __aetherBuildOutput(trig.outputStrings);
-      if (typeof trig.condition === 'function') {
-        if (!trig.condition(__aetherData, matches)) return null;
-      }
-      if (supSec > 0) {
-        __aetherSuppressUntil[idx] = nowMs + supSec * 1000;
-      }
-      if (typeof trig.preRun === 'function') {
-        trig.preRun(__aetherData, matches, output);
-      }
+    function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
       var level = null;
       var text = null;
       if (typeof trig.response === 'function') {
@@ -568,15 +712,54 @@ final class JSCTriggerRunner {
       }
       __aetherLastEmit[emitKey] = nowMs;
       var dur = (typeof trig.durationSeconds === 'function') ? trig.durationSeconds(__aetherData, matches) : (trig.durationSeconds || 4.0);
-      var delay = (typeof trig.delaySeconds === 'function') ? trig.delaySeconds(__aetherData, matches) : (trig.delaySeconds || 0.0);
       return {
         id: trig.id || ('jsc-' + idx),
         level: level || 'alert',
         text: String(text),
         tts: String(text),
         duration: Number(dur) || 4.0,
-        delay: Number(delay) || 0.0
+        delay: 0.0
       };
+    }
+
+    function __aetherRunTrigger(idx, matches) {
+      var trig = __aetherTrigs[idx];
+      if (!trig) return null;
+      if (!__aetherMatchesNetRegex(trig.netRegex, matches)) {
+        return null;
+      }
+      var nowMs = Date.now();
+      var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
+      if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
+        return null;
+      }
+      var output = __aetherBuildOutput(trig.outputStrings);
+      if (typeof trig.condition === 'function') {
+        if (!trig.condition(__aetherData, matches)) return null;
+      }
+      if (supSec > 0) {
+        __aetherSuppressUntil[idx] = nowMs + supSec * 1000;
+      }
+      if (typeof trig.preRun === 'function') {
+        trig.preRun(__aetherData, matches, output);
+      }
+      var delay = (typeof trig.delaySeconds === 'function') ? Number(trig.delaySeconds(__aetherData, matches) || 0) : Number(trig.delaySeconds || 0);
+      if (delay > 0) {
+        var tok = __aetherNextToken++;
+        __aetherPending[tok] = { idx: idx, matches: matches };
+        return { delayed: true, delay: delay, token: tok };
+      }
+      return __aetherFinishTrigger(idx, trig, matches, output, nowMs);
+    }
+
+    function __aetherResumeTrigger(token) {
+      var p = __aetherPending[token];
+      if (!p) return null;
+      delete __aetherPending[token];
+      var trig = __aetherTrigs[p.idx];
+      if (!trig) return null;
+      var output = __aetherBuildOutput(trig.outputStrings);
+      return __aetherFinishTrigger(p.idx, trig, p.matches, output, Date.now());
     }
     """#
 }

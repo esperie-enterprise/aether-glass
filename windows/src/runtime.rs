@@ -162,13 +162,37 @@ impl RuntimeBridge {
                         continue;
                     };
                     let (mut tx, mut rx) = ws.split();
-                    let sub = r#"{"call":"subscribe","events":["LogLine","ChangeZone","ChangePrimaryPlayer","PartyChanged","CombatData"]}"#;
+                    let sub = r#"{"call":"subscribe","events":["LogLine","ChangeZone","ChangePrimaryPlayer","PartyChanged","CombatData","onPlayerChangedEvent"]}"#;
                     if tx.send(TungMsg::Text(sub.into())).await.is_err() {
                         continue;
                     }
 
+                    let mut tick = tokio::time::interval(Duration::from_millis(100));
+                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
                     loop {
                         tokio::select! {
+                            _ = tick.tick() => {
+                                let now = SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .map(|d| d.as_secs_f64())
+                                    .unwrap_or(0.0);
+                                let (events, job_str) = {
+                                    let Ok(mut eng) = engine.lock() else { continue };
+                                    let evs = eng.flush_pending_triggers(now);
+                                    (evs, eng.primary_job().to_string())
+                                };
+                                if !events.is_empty() {
+                                    apply_hud_events(
+                                        events,
+                                        &job_str,
+                                        &shared_bg,
+                                        &audio_bg,
+                                        &notify_bg,
+                                    );
+                                    notify_bg();
+                                }
+                            }
                             Some(out_msg) = end_rx.recv() => {
                                 if tx.send(TungMsg::Text(out_msg.into())).await.is_err() {
                                     break;

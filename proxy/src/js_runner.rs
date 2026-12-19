@@ -9,6 +9,12 @@ use serde_json::json;
 use std::sync::{mpsc, Mutex};
 use std::thread;
 
+pub enum JsEvalResult {
+    None,
+    Alert(HudEvent),
+    Delayed { delay_secs: f64, token: u64 },
+}
+
 enum JsCmd {
     LoadZone {
         preamble: Option<String>,
@@ -35,11 +41,16 @@ enum JsCmd {
         current: u32,
         max: u32,
     },
+    SetInCombat(bool),
     Evaluate {
         index: usize,
         code: String,
         fields: Vec<String>,
         raw_line: String,
+        reply: mpsc::SyncSender<JsEvalResult>,
+    },
+    ResumeDelayed {
+        token: u64,
         reply: mpsc::SyncSender<Option<HudEvent>>,
     },
     Shutdown,
@@ -188,23 +199,46 @@ impl JsTriggerRunner {
         self.send_cmd(JsCmd::UpdateHp { current, max });
     }
 
+    pub fn update_in_combat(&mut self, in_combat: bool) {
+        self.send_cmd(JsCmd::SetInCombat(in_combat));
+    }
+
     pub fn evaluate_trigger(
         &mut self,
         index: usize,
         code: &str,
         fields: &[&str],
         raw_line: &str,
-    ) -> Option<HudEvent> {
+    ) -> JsEvalResult {
         if index >= self.compiled_count {
-            return None;
+            return JsEvalResult::None;
         }
-        let w = self.worker.as_ref()?;
+        let Some(w) = self.worker.as_ref() else {
+            return JsEvalResult::None;
+        };
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let cmd = JsCmd::Evaluate {
             index,
             code: code.to_string(),
             fields: fields.iter().map(|s| (*s).to_string()).collect(),
             raw_line: raw_line.to_string(),
+            reply: reply_tx,
+        };
+        if let Ok(tx) = w.tx.lock() {
+            if tx.send(cmd).is_err() {
+                return JsEvalResult::None;
+            }
+        } else {
+            return JsEvalResult::None;
+        }
+        reply_rx.recv().unwrap_or(JsEvalResult::None)
+    }
+
+    pub fn resume_delayed_trigger(&mut self, token: u64) -> Option<HudEvent> {
+        let w = self.worker.as_ref()?;
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let cmd = JsCmd::ResumeDelayed {
+            token,
             reply: reply_tx,
         };
         if let Ok(tx) = w.tx.lock() {
@@ -277,6 +311,15 @@ fn js_worker_loop(rx: mpsc::Receiver<JsCmd>) {
                     let _ = c.eval(Source::from_bytes(&script));
                 }
             }
+            JsCmd::SetInCombat(in_combat) => {
+                if let Some(ref mut c) = ctx {
+                    let script = format!(
+                        "__aetherSetInCombat({});",
+                        if in_combat { "true" } else { "false" }
+                    );
+                    let _ = c.eval(Source::from_bytes(&script));
+                }
+            }
             JsCmd::Evaluate {
                 index,
                 code,
@@ -287,7 +330,14 @@ fn js_worker_loop(rx: mpsc::Receiver<JsCmd>) {
                 let field_refs: Vec<&str> = fields.iter().map(|s| s.as_str()).collect();
                 let ev = ctx
                     .as_mut()
-                    .and_then(|c| eval_trigger_in_ctx(c, index, &code, &field_refs, &raw_line));
+                    .map(|c| eval_trigger_in_ctx(c, index, &code, &field_refs, &raw_line))
+                    .unwrap_or(JsEvalResult::None);
+                let _ = reply.send(ev);
+            }
+            JsCmd::ResumeDelayed { token, reply } => {
+                let ev = ctx
+                    .as_mut()
+                    .and_then(|c| resume_delayed_in_ctx(c, token));
                 let _ = reply.send(ev);
             }
         }
@@ -303,7 +353,7 @@ fn sync_party_in_ctx(
 ) {
     let members: Vec<_> = party
         .iter()
-        .map(|m| json!({"name": m.name, "job": m.job, "role": m.role}))
+        .map(|m| json!({"id": m.id, "name": m.name, "job": m.job, "role": m.role}))
         .collect();
     let payload = json!({
         "me": me,
@@ -317,22 +367,7 @@ fn sync_party_in_ctx(
     let _ = ctx.eval(Source::from_bytes(&script));
 }
 
-fn eval_trigger_in_ctx(
-    ctx: &mut Context,
-    index: usize,
-    code: &str,
-    fields: &[&str],
-    raw_line: &str,
-) -> Option<HudEvent> {
-    let matches = build_matches_json(code, fields, raw_line);
-    let script = format!("JSON.stringify(__aetherRunTrigger({index}, {matches}) || null)");
-    let val = ctx.eval(Source::from_bytes(&script)).ok()?;
-    let json_str = val.as_string()?.to_std_string().ok()?;
-    if json_str == "null" || json_str.is_empty() {
-        return None;
-    }
-
-    let obj: serde_json::Value = serde_json::from_str(&json_str).ok()?;
+fn parse_alert_json(obj: &serde_json::Value, fallback_id: &str) -> Option<HudEvent> {
     let text = obj.get("text")?.as_str()?.to_string();
     if text.is_empty() {
         return None;
@@ -340,7 +375,7 @@ fn eval_trigger_in_ctx(
     let id = obj
         .get("id")
         .and_then(|v| v.as_str())
-        .unwrap_or("jsc")
+        .unwrap_or(fallback_id)
         .to_string();
     let level = obj
         .get("level")
@@ -365,6 +400,56 @@ fn eval_trigger_in_ctx(
     })
 }
 
+fn eval_trigger_in_ctx(
+    ctx: &mut Context,
+    index: usize,
+    code: &str,
+    fields: &[&str],
+    raw_line: &str,
+) -> JsEvalResult {
+    let matches = build_matches_json(code, fields, raw_line);
+    let script = format!("JSON.stringify(__aetherRunTrigger({index}, {matches}) || null)");
+    let Ok(val) = ctx.eval(Source::from_bytes(&script)) else {
+        return JsEvalResult::None;
+    };
+    let Some(json_str) = val.as_string().and_then(|s| s.to_std_string().ok()) else {
+        return JsEvalResult::None;
+    };
+    if json_str == "null" || json_str.is_empty() {
+        return JsEvalResult::None;
+    }
+
+    let Ok(obj) = serde_json::from_str::<serde_json::Value>(&json_str) else {
+        return JsEvalResult::None;
+    };
+    if obj.get("delayed").and_then(|v| v.as_bool()) == Some(true) {
+        if let (Some(delay), Some(token)) = (
+            obj.get("delay").and_then(|v| v.as_f64()),
+            obj.get("token").and_then(|v| v.as_u64()),
+        ) {
+            return JsEvalResult::Delayed {
+                delay_secs: delay,
+                token,
+            };
+        }
+    }
+    match parse_alert_json(&obj, "jsc") {
+        Some(ev) => JsEvalResult::Alert(ev),
+        None => JsEvalResult::None,
+    }
+}
+
+fn resume_delayed_in_ctx(ctx: &mut Context, token: u64) -> Option<HudEvent> {
+    let script = format!("JSON.stringify(__aetherResumeTrigger({token}) || null)");
+    let val = ctx.eval(Source::from_bytes(&script)).ok()?;
+    let json_str = val.as_string()?.to_std_string().ok()?;
+    if json_str == "null" || json_str.is_empty() {
+        return None;
+    }
+    let obj: serde_json::Value = serde_json::from_str(&json_str).ok()?;
+    parse_alert_json(&obj, "jsc-delayed")
+}
+
 fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json::Value {
     let f = |i: usize| -> &str { fields.get(i).copied().unwrap_or("") };
     let mut map = serde_json::Map::new();
@@ -373,12 +458,20 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
     map.insert("line".into(), json!(raw_line));
 
     match code {
-        "03" => {
+        "03" | "04" => {
             map.insert("id".into(), json!(f(2)));
             map.insert("name".into(), json!(f(3)));
             map.insert("job".into(), json!(f(4)));
+            map.insert("level".into(), json!(f(5)));
+            map.insert("ownerId".into(), json!(f(6)));
+            map.insert("worldId".into(), json!(f(7)));
+            map.insert("world".into(), json!(f(8)));
             map.insert("npcNameId".into(), json!(f(9)));
             map.insert("npcBaseId".into(), json!(f(10)));
+            map.insert("currentHp".into(), json!(f(11)));
+            map.insert("hp".into(), json!(f(12)));
+            map.insert("currentMp".into(), json!(f(13)));
+            map.insert("mp".into(), json!(f(14)));
             map.insert("x".into(), json!(f(17)));
             map.insert("y".into(), json!(f(18)));
             map.insert("z".into(), json!(f(19)));
@@ -404,10 +497,29 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("ability".into(), json!(f(5)));
             map.insert("targetId".into(), json!(f(6)));
             map.insert("target".into(), json!(f(7)));
+            map.insert("flags".into(), json!(f(8)));
+            map.insert("damage".into(), json!(f(9)));
+            map.insert("targetCurrentHp".into(), json!(f(24)));
+            map.insert("targetMaxHp".into(), json!(f(25)));
+            map.insert("targetX".into(), json!(f(30)));
+            map.insert("targetY".into(), json!(f(31)));
+            map.insert("targetZ".into(), json!(f(32)));
+            map.insert("targetHeading".into(), json!(f(33)));
+            map.insert("currentHp".into(), json!(f(34)));
+            map.insert("maxHp".into(), json!(f(35)));
             map.insert("x".into(), json!(f(40)));
             map.insert("y".into(), json!(f(41)));
             map.insert("z".into(), json!(f(42)));
             map.insert("heading".into(), json!(f(43)));
+            map.insert("sequence".into(), json!(f(44)));
+            map.insert("targetIndex".into(), json!(f(45)));
+            map.insert("targetCount".into(), json!(f(46)));
+        }
+        "25" => {
+            map.insert("targetId".into(), json!(f(2)));
+            map.insert("target".into(), json!(f(3)));
+            map.insert("sourceId".into(), json!(f(4)));
+            map.insert("source".into(), json!(f(5)));
         }
         "26" | "30" => {
             map.insert("effectId".into(), json!(f(2)));
@@ -418,6 +530,8 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("targetId".into(), json!(f(7)));
             map.insert("target".into(), json!(f(8)));
             map.insert("count".into(), json!(f(9)));
+            map.insert("targetMaxHp".into(), json!(f(10)));
+            map.insert("sourceMaxHp".into(), json!(f(11)));
         }
         "27" => {
             map.insert("targetId".into(), json!(f(2)));
@@ -455,10 +569,33 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("param2".into(), json!(f(6)));
         }
         "257" => {
+            map.insert("instance".into(), json!(f(2)));
             map.insert("flags".into(), json!(f(3)));
             map.insert("location".into(), json!(f(4)));
+            map.insert("data0".into(), json!(f(5)));
+            map.insert("data1".into(), json!(f(6)));
         }
-        "263" | "264" => {
+        "261" => {
+            map.insert("change".into(), json!(f(2)));
+            map.insert("id".into(), json!(f(3)));
+            let mut i = 4usize;
+            while i + 1 < fields.len() {
+                let k = fields[i];
+                if !k.is_empty() {
+                    let v = fields[i + 1];
+                    map.insert(format!("pair{k}"), json!(v));
+                    match k {
+                        "PosX" => { map.insert("x".into(), json!(v)); }
+                        "PosY" => { map.insert("y".into(), json!(v)); }
+                        "PosZ" => { map.insert("z".into(), json!(v)); }
+                        "Heading" => { map.insert("heading".into(), json!(v)); }
+                        _ => {}
+                    }
+                }
+                i += 2;
+            }
+        }
+        "263" => {
             map.insert("sourceId".into(), json!(f(2)));
             map.insert("id".into(), json!(f(3)));
             map.insert("x".into(), json!(f(4)));
@@ -466,19 +603,34 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("z".into(), json!(f(6)));
             map.insert("heading".into(), json!(f(7)));
         }
+        "264" => {
+            map.insert("sourceId".into(), json!(f(2)));
+            map.insert("id".into(), json!(f(3)));
+            map.insert("globalEffectCounter".into(), json!(f(4)));
+            map.insert("dataFlag".into(), json!(f(5)));
+            map.insert("x".into(), json!(f(6)));
+            map.insert("y".into(), json!(f(7)));
+            map.insert("z".into(), json!(f(8)));
+            map.insert("heading".into(), json!(f(9)));
+            map.insert("animationTargetId".into(), json!(f(10)));
+        }
         "266" => {
             map.insert("npcId".into(), json!(f(2)));
             map.insert("npcNameId".into(), json!(f(3)));
+            map.insert("npcYellId".into(), json!(f(4)));
             map.insert("yellId".into(), json!(f(4)));
         }
         "267" => {
             map.insert("npcId".into(), json!(f(2)));
-            map.insert("instanceContentTextId".into(), json!(f(3)));
+            map.insert("instance".into(), json!(f(3)));
+            map.insert("npcNameId".into(), json!(f(4)));
+            map.insert("instanceContentTextId".into(), json!(f(5)));
+            map.insert("displayMs".into(), json!(f(6)));
         }
         "270" => {
             map.insert("id".into(), json!(f(2)));
             map.insert("heading".into(), json!(f(3)));
-            map.insert("moveType".into(), json!(f(4)));
+            map.insert("moveType".into(), json!(f(5)));
             map.insert("x".into(), json!(f(6)));
             map.insert("y".into(), json!(f(7)));
             map.insert("z".into(), json!(f(8)));
@@ -490,11 +642,29 @@ fn build_matches_json(code: &str, fields: &[&str], raw_line: &str) -> serde_json
             map.insert("y".into(), json!(f(7)));
             map.insert("z".into(), json!(f(8)));
         }
+        "272" => {
+            map.insert("id".into(), json!(f(2)));
+            map.insert("parentId".into(), json!(f(3)));
+            map.insert("tetherId".into(), json!(f(4)));
+            map.insert("animationState".into(), json!(f(5)));
+        }
         "273" => {
             map.insert("id".into(), json!(f(2)));
             map.insert("category".into(), json!(f(3)));
             map.insert("param1".into(), json!(f(4)));
             map.insert("param2".into(), json!(f(5)));
+            map.insert("param3".into(), json!(f(6)));
+            map.insert("param4".into(), json!(f(7)));
+        }
+        "274" => {
+            map.insert("id".into(), json!(f(2)));
+            map.insert("category".into(), json!(f(3)));
+            map.insert("param1".into(), json!(f(4)));
+            map.insert("param2".into(), json!(f(5)));
+            map.insert("param3".into(), json!(f(6)));
+            map.insert("param4".into(), json!(f(7)));
+            map.insert("param5".into(), json!(f(8)));
+            map.insert("param6".into(), json!(f(9)));
         }
         "00" => {
             map.insert("code".into(), json!(f(2)));
@@ -724,17 +894,25 @@ var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o
 function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
 
 var __aetherData = {};
-var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0 };
+var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0, inCombat: false };
 var __aetherInitData = null;
 var __aetherSuppressUntil = {};
 var __aetherLastEmit = {};
+var __aetherPending = {};
+var __aetherNextToken = 1;
 
 function __aetherMakePartyObj(members) {
   var byName = {};
+  var byId = {};
+  var nameToRole = {};
+  var details = [];
   var partyNames = [], tankNames = [], healerNames = [], dpsNames = [];
   (members || []).forEach(function(m) {
     if (!m || !m.name) return;
     byName[m.name] = m;
+    if (m.id) byId[String(m.id).toUpperCase()] = m.name;
+    nameToRole[m.name] = m.role || 'dps';
+    details.push({ id: m.id || '', name: m.name, job: m.job || 'ADV', role: m.role || 'dps', inParty: true });
     partyNames.push(m.name);
     if (m.role === 'tank') tankNames.push(m.name);
     else if (m.role === 'healer') healerNames.push(m.name);
@@ -742,12 +920,14 @@ function __aetherMakePartyObj(members) {
   });
   return {
     partyNames: partyNames, tankNames: tankNames, healerNames: healerNames, dpsNames: dpsNames,
+    details: details, nameToRole_: nameToRole,
     inParty: function(n) { return !!byName[n]; },
     isTank: function(n) { return !!(byName[n] && byName[n].role === 'tank'); },
     isHealer: function(n) { return !!(byName[n] && byName[n].role === 'healer'); },
     isDPS: function(n) { return !!(byName[n] && byName[n].role === 'dps'); },
     jobName: function(n) { return (byName[n] && byName[n].job) || 'ADV'; },
-    member: function(n) { return byName[n] || { name: n || '', job: 'ADV', role: 'dps' }; },
+    nameFromId: function(id) { return byId[String(id || '').toUpperCase()]; },
+    member: function(n) { return byName[n] || { id: '', name: n || '', job: 'ADV', role: 'dps' }; },
     shortName: function(n) { return (n || '').split(' ')[0]; }
   };
 }
@@ -755,10 +935,12 @@ function __aetherMakePartyObj(members) {
 function __aetherResetData() {
   __aetherSuppressUntil = {};
   __aetherLastEmit = {};
+  __aetherPending = {};
   var initObj = (typeof __aetherInitData === 'function') ? (__aetherInitData() || {}) : {};
   __aetherData = Object.assign({}, initObj, {
     me: __partyState.me, job: __partyState.job, role: __partyState.role,
     currentHP: __partyState.currentHP, maxHP: __partyState.maxHP,
+    inCombat: __partyState.inCombat,
     lang: 'en', parserLang: 'en', displayLang: 'en',
     options: { Debug: false, DisplayLanguage: 'en', AlertsLanguage: 'en', TimelineLanguage: 'en', ParserLanguage: 'en' },
     triggerSetConfig: {},
@@ -767,6 +949,7 @@ function __aetherResetData() {
     CanCleanse: function() { return __aetherData.role === 'healer' || __aetherData.job === 'BRD'; },
     CanStun: function() { return __aetherData.role === 'tank' || __aetherData.role === 'dps'; },
     CanSilence: function() { return __aetherData.role === 'tank' || ['BRD','MCH','DNC'].indexOf(__aetherData.job) !== -1; },
+    CanSleep: function() { return ['BLM','WHM','BLU'].indexOf(__aetherData.job) !== -1; },
     CanFeint: function() { return ['MNK','DRG','NIN','SAM','RPR','VPR'].indexOf(__aetherData.job) !== -1; },
     CanAddle: function() { return ['BLM','SMN','RDM','PCT','BLU'].indexOf(__aetherData.job) !== -1; },
     StopCombat: function() {}
@@ -789,7 +972,60 @@ function __aetherUpdateHP(cur, max) {
   __aetherData.currentHP = __partyState.currentHP;
   __aetherData.maxHP = __partyState.maxHP;
 }
+function __aetherSetInCombat(inCombat) {
+  __partyState.inCombat = !!inCombat;
+  __aetherData.inCombat = __partyState.inCombat;
+}
 __aetherResetData();
+
+var __HEX_ID_KEYS = {
+  id: 1, effectId: 1, command: 1, data0: 1, data1: 1, data2: 1, data3: 1,
+  param0: 1, param1: 1, param2: 1, param3: 1, param4: 1, param5: 1, param6: 1,
+  category: 1, flags: 1, location: 1, toggle: 1, count: 1, tetherId: 1,
+  npcYellId: 1, yellId: 1, instanceContentTextId: 1, code: 1
+};
+
+function __aetherMatchFieldValue(key, expected, actual) {
+  if (expected === undefined || expected === null) return true;
+  if (Array.isArray(expected)) {
+    for (var i = 0; i < expected.length; i++) {
+      if (__aetherMatchFieldValue(key, expected[i], actual)) return true;
+    }
+    return false;
+  }
+  if (expected instanceof RegExp) return expected.test(actual);
+  var s = String(expected);
+  if (s === '') return true;
+  if (key === 'line') {
+    try { return new RegExp(s, 'i').test(actual); } catch (_e) { return actual.indexOf(s) !== -1; }
+  }
+  var sLow = s.toLowerCase();
+  var aLow = actual.toLowerCase();
+  if (sLow === aLow) return true;
+  if (__HEX_ID_KEYS[key] && aLow !== '') {
+    if (sLow.replace(/^0+/, '') === aLow.replace(/^0+/, '')) return true;
+  }
+  if (/[|()[\].*+?^$\\]/.test(s)) {
+    try { return new RegExp('^(?:' + s + ')$', 'i').test(actual); } catch (_e) {}
+  }
+  return false;
+}
+
+function __aetherMatchesNetRegex(netRegex, matches) {
+  if (!netRegex) return true;
+  if (netRegex instanceof RegExp) return netRegex.test(String((matches && matches.line) || ''));
+  if (typeof netRegex !== 'object') return true;
+  var keys = Object.keys(netRegex);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (k === 'capture' || k === 'type') continue;
+    var exp = netRegex[k];
+    if (exp === undefined || exp === null) continue;
+    var actual = String((matches && matches[k] !== undefined) ? matches[k] : '');
+    if (!__aetherMatchFieldValue(k, exp, actual)) return false;
+  }
+  return true;
+}
 
 function __aetherBuildOutput(outputStrings) {
   var out = {};
@@ -809,24 +1045,7 @@ function __aetherBuildOutput(outputStrings) {
   return out;
 }
 
-function __aetherRunTrigger(idx, matches) {
-  var trig = __aetherTrigs[idx];
-  if (!trig) return null;
-  var nowMs = Date.now();
-  var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
-  if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
-    return null;
-  }
-  var output = __aetherBuildOutput(trig.outputStrings);
-  if (typeof trig.condition === 'function') {
-    if (!trig.condition(__aetherData, matches)) return null;
-  }
-  if (supSec > 0) {
-    __aetherSuppressUntil[idx] = nowMs + supSec * 1000;
-  }
-  if (typeof trig.preRun === 'function') {
-    trig.preRun(__aetherData, matches, output);
-  }
+function __aetherFinishTrigger(idx, trig, matches, output, nowMs) {
   var level = null, text = null;
   if (typeof trig.response === 'function') {
     var r = trig.response(__aetherData, matches, output);
@@ -858,14 +1077,53 @@ function __aetherRunTrigger(idx, matches) {
   }
   __aetherLastEmit[emitKey] = nowMs;
   var dur = (typeof trig.durationSeconds === 'function') ? trig.durationSeconds(__aetherData, matches) : (trig.durationSeconds || 4.0);
-  var delay = (typeof trig.delaySeconds === 'function') ? trig.delaySeconds(__aetherData, matches) : (trig.delaySeconds || 0.0);
   return {
     id: trig.id || ('jsc-' + idx),
     level: level || 'alert',
     text: String(text),
     tts: String(text),
     duration: Number(dur) || 4.0,
-    delay: Number(delay) || 0.0
+    delay: 0.0
   };
+}
+
+function __aetherRunTrigger(idx, matches) {
+  var trig = __aetherTrigs[idx];
+  if (!trig) return null;
+  if (!__aetherMatchesNetRegex(trig.netRegex, matches)) {
+    return null;
+  }
+  var nowMs = Date.now();
+  var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
+  if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
+    return null;
+  }
+  var output = __aetherBuildOutput(trig.outputStrings);
+  if (typeof trig.condition === 'function') {
+    if (!trig.condition(__aetherData, matches)) return null;
+  }
+  if (supSec > 0) {
+    __aetherSuppressUntil[idx] = nowMs + supSec * 1000;
+  }
+  if (typeof trig.preRun === 'function') {
+    trig.preRun(__aetherData, matches, output);
+  }
+  var delay = (typeof trig.delaySeconds === 'function') ? Number(trig.delaySeconds(__aetherData, matches) || 0) : Number(trig.delaySeconds || 0);
+  if (delay > 0) {
+    var tok = __aetherNextToken++;
+    __aetherPending[tok] = { idx: idx, matches: matches };
+    return { delayed: true, delay: delay, token: tok };
+  }
+  return __aetherFinishTrigger(idx, trig, matches, output, nowMs);
+}
+
+function __aetherResumeTrigger(token) {
+  var p = __aetherPending[token];
+  if (!p) return null;
+  delete __aetherPending[token];
+  var trig = __aetherTrigs[p.idx];
+  if (!trig) return null;
+  var output = __aetherBuildOutput(trig.outputStrings);
+  return __aetherFinishTrigger(p.idx, trig, p.matches, output, Date.now());
 }
 "#;

@@ -370,7 +370,31 @@ async fn handle_proxy_socket(
     });
 
     let u2c = tokio::spawn(async move {
-        while let Some(Ok(msg)) = up_rx.next().await {
+        let mut flush_tick = tokio::time::interval(Duration::from_millis(100));
+        flush_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let msg_opt = tokio::select! {
+                _ = flush_tick.tick(), if apply_filter => {
+                    if state_up.hud_tx.receiver_count() > 0 {
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs_f64())
+                            .unwrap_or(0.0);
+                        if let Ok(mut guard) = state_up.engine.lock() {
+                            if let Some(eng) = guard.as_mut() {
+                                for ev in eng.flush_pending_triggers(now) {
+                                    if let Ok(s) = serde_json::to_string(&ev) {
+                                        let _ = state_up.hud_tx.send(s);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+                m = up_rx.next() => m,
+            };
+            let Some(Ok(msg)) = msg_opt else { break };
             match msg {
                 TungMsg::Text(t) => {
                     let text: &str = t.as_ref();
