@@ -1,0 +1,167 @@
+// AetherGlass — Heaven-on-High Floors 1-50 (Bosses & Lethal Mobs)
+// Additive coverage for dangerous mobs (1-50) and Floor 10-50 bosses (Mojabune, Becrux, Hiruko, Bhima, Gozu).
+
+Options.Triggers.push({
+  id: 'AetherHoHFloors1To50',
+  zoneId: [
+    ZoneId.HeavenOnHighFloors1_10,
+    ZoneId.HeavenOnHighFloors11_20,
+    ZoneId.HeavenOnHighFloors21_30,
+    ZoneId.HeavenOnHighFloors31_40,
+    ZoneId.HeavenOnHighFloors41_50,
+  ],
+  mergeWithUpstream: true,
+  triggers: [
+    // ---------------- Dangerous Mobs (Floors 1-50) ----------------
+    {
+      id: 'HoH Low Stone Gaze',
+      type: 'StartsUsing',
+      netRegex: { id: '2EC5', capture: false },
+      suppressSeconds: 2,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Stone Gaze — Interrupt / Look Away!' } },
+    },
+    {
+      id: 'HoH Low Frontal Cleaves',
+      type: 'StartsUsing',
+      netRegex: { id: ['2E6B', '2E72', '2E77', '2E78', '2E88', '2EC2', '2EC3', '2EC4', '2EC9', '2F8C', '2F8D', '3034', '3042', '3051'], capture: false },
+      suppressSeconds: 2,
+      response: Responses.awayFromFront(),
+    },
+    {
+      id: 'HoH Low Point-Blank Out',
+      type: 'StartsUsing',
+      netRegex: { id: ['2ECA', '2F94', '3018', '301D', '3023', '3027', '3039', '303E', '3048', '3049', '3050', '3058', '305D', '3060'], capture: false },
+      suppressSeconds: 2,
+      response: Responses.getOut(),
+    },
+    {
+      id: 'HoH Low Interruptible Casts',
+      type: 'StartsUsing',
+      netRegex: { id: ['2E8E', '2F90', '2FA1', '2FA4', '2FA5', '3028', '303B', '305F'], capture: false },
+      suppressSeconds: 2,
+      response: Responses.interrupt(),
+    },
+    {
+      id: 'HoH Low Wash Away Knockback',
+      type: 'StartsUsing',
+      netRegex: { id: '302C', capture: false },
+      suppressSeconds: 3,
+      response: Responses.knockback(),
+    },
+    {
+      id: 'HoH Low Harakiri Self-Destruct',
+      type: 'StartsUsing',
+      netRegex: { id: ['3035', '3036', '3040'], capture: false },
+      suppressSeconds: 3,
+      alarmText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Harakiri (50y Self-Destruct) — Kill / LoS / Stun!' } },
+    },
+    {
+      id: 'HoH Low Midare Setsugekka',
+      type: 'StartsUsing',
+      netRegex: { id: '2F46' },
+      response: Responses.tankBuster(),
+    },
+    {
+      id: 'HoH Low Crimson Mandate Cross',
+      type: 'StartsUsing',
+      netRegex: { id: '2F43', capture: false },
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Go Intercardinal (Dodge Cross)' } },
+    },
+    {
+      id: 'HoH Low Wile of the Tengu Gaze',
+      type: 'StartsUsing',
+      netRegex: { id: '2F9E', capture: false },
+      response: Responses.lookAway('alarm'),
+    },
+    {
+      id: 'HoH Low Epigraph Line',
+      type: 'StartsUsing',
+      netRegex: { id: ['304B', '3055', '3037', '3041'], capture: false },
+      suppressSeconds: 2,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Dodge Long Line AoE' } },
+    },
+    {
+      id: 'HoH Low Trembling Epigraph',
+      type: 'StartsUsing',
+      netRegex: { id: '304D', capture: false },
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Trembling Epigraph — LoS / AoE!' } },
+    },
+    {
+      id: 'HoH Low Bottomless Desert',
+      type: 'StartsUsing',
+      netRegex: { id: '305A', capture: false },
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Draw-In -> Move Out Immediately!' } },
+    },
+    {
+      id: 'HoH Low Water III / Tornado',
+      type: 'StartsUsing',
+      netRegex: { id: ['3021', '3046'], capture: false },
+      suppressSeconds: 2,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Interrupt / Dodge Targeted AoE!' } },
+    },
+
+    // ---------------- Floor 10-50 Bosses ----------------
+    {
+      id: 'HoH Boss 10 Mojabune Jaws',
+      type: 'StartsUsing',
+      netRegex: { id: '2ECD' },
+      response: Responses.tankBuster(),
+    },
+    {
+      id: 'HoH Boss 10 Mojabune Blanket Thunder',
+      type: 'StartsUsing',
+      netRegex: { id: '2ED0', capture: false },
+      response: Responses.aoe(),
+    },
+    {
+      id: 'HoH Boss 20 Becrux Psycho Squama',
+      type: 'StartsUsing',
+      netRegex: { id: '2E7B', capture: false },
+      response: Responses.getBehind(),
+    },
+    {
+      id: 'HoH Boss 30 Hiruko Ancient Aero III',
+      type: 'StartsUsing',
+      netRegex: { id: '2E80', capture: false },
+      response: Responses.knockback(),
+    },
+    {
+      id: 'HoH Boss 30 Hiruko Ancient Aero Line',
+      type: 'StartsUsing',
+      netRegex: { id: '2E81', capture: false },
+      response: Responses.awayFromFront(),
+    },
+    {
+      id: 'HoH Boss 40 Bhima Searing Chain',
+      type: 'StartsUsing',
+      netRegex: { id: '2E99', capture: false },
+      response: Responses.awayFromFront(),
+    },
+    {
+      id: 'HoH Boss 40 Bhima Infinite Anguish',
+      type: 'StartsUsing',
+      netRegex: { id: '2E9A', capture: false },
+      response: Responses.getIn(),
+    },
+    {
+      id: 'HoH Boss 50 Gozu The Spin',
+      type: 'StartsUsing',
+      netRegex: { id: '2E91', capture: false },
+      alarmText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'The Spin (Proximity) — Get Far Out!' } },
+    },
+    {
+      id: 'HoH Boss 50 Gozu Firewalker',
+      type: 'StartsUsing',
+      netRegex: { id: '2E95', capture: false },
+      response: Responses.getBehind(),
+    },
+  ],
+});

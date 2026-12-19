@@ -1,0 +1,131 @@
+// AetherGlass — Pilgrim's Traverse Stones 1-50 (Bosses & Lethal Mobs)
+// Additive coverage for Stones 10/20/30 bosses and all Stones 1-50 dangerous mobs.
+
+Options.Triggers.push({
+  id: 'AetherPTStones1To50',
+  zoneId: [
+    ZoneId.PilgrimsTraverseStones1_10,
+    ZoneId.PilgrimsTraverseStones11_20,
+    ZoneId.PilgrimsTraverseStones21_30,
+    ZoneId.PilgrimsTraverseStones31_40,
+    ZoneId.PilgrimsTraverseStones41_50,
+  ],
+  mergeWithUpstream: true,
+  triggers: [
+    // ---------------- Stones 10 / 20 / 30 Bosses ----------------
+    {
+      id: 'PT Boss 10 Ornamental Leafman Branch Out',
+      type: 'StartsUsing',
+      netRegex: { id: ['AC13', 'AF39'], capture: false },
+      suppressSeconds: 3,
+      infoText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Watch Moving Hedges!' } },
+    },
+    {
+      id: 'PT Boss 10 Ornamental Leafman Leafmash Burst',
+      type: 'StartsUsing',
+      netRegex: { id: 'AC19', capture: false },
+      response: Responses.getOut(),
+    },
+    {
+      id: 'PT Boss 20 Forgiven Emulation Bare Root / Dense Planting',
+      type: 'StartsUsing',
+      netRegex: { id: ['A9C4', 'A9C7'], capture: false },
+      suppressSeconds: 3,
+      infoText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Dodge Baited Ground Circles' } },
+    },
+    {
+      id: 'PT Boss 30 Forgiven Treachery Predaceous Pounce',
+      type: 'StartsUsing',
+      netRegex: { id: ['9AD2', '9AD3'], capture: false },
+      suppressSeconds: 4,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Watch Boss Leap Path!' } },
+    },
+    {
+      id: 'PT Boss 30 Forgiven Treachery Brutal Lariat',
+      type: 'StartsUsing',
+      netRegex: { id: ['9AD4', '9AD5'], capture: false },
+      suppressSeconds: 3,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Half-Room Lariat — Dodge Cleave Side!' } },
+    },
+    {
+      id: 'PT Boss 30 Forgiven Treachery Lariat Combo',
+      type: 'StartsUsing',
+      netRegex: { id: ['9ADC', '9ADD', '9ADE', '9ADF', '9AE8', '9AE9', '9AEA', '9AEB'], capture: false },
+      suppressSeconds: 4,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Double Lariat Combo — Watch Both Sides!' } },
+    },
+    {
+      id: 'PT Boss 30 Forgiven Treachery Bloodshot Gaze',
+      type: 'StartsUsing',
+      netRegex: { id: '9AF4', capture: false },
+      response: Responses.spread(),
+    },
+
+    // ---------------- Dangerous Mobs (Stones 1-50) ----------------
+    {
+      id: 'PT Low Rear Cleave (Tail Smash)',
+      type: 'StartsUsing',
+      netRegex: { id: 'AE7E', capture: false },
+      suppressSeconds: 2,
+      alarmText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Tail Smash (Rear Cleave) — Go Front!' } },
+    },
+    {
+      id: 'PT Low Huge Frontal Cones (Wooden Horse / Lionsblaze)',
+      type: 'StartsUsing',
+      netRegex: { id: ['AE91', 'AE9B'], capture: false },
+      suppressSeconds: 2,
+      alarmText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Huge Frontal Cone — Get Behind!' } },
+    },
+    {
+      id: 'PT Low Long Wide Lines (Lumen / Stonelight / Words of Woe / Alpine Draft)',
+      type: 'StartsUsing',
+      netRegex: { id: ['AE7C', 'AE83', 'AE8B', 'AE9C', 'AEA9', 'AEB2', 'AEBA'], capture: false },
+      suppressSeconds: 2,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Long Line Cleave — Sidestep!' } },
+    },
+    {
+      id: 'PT Low Knockback Lines & Cones (Silkscreen / Wingbeat)',
+      type: 'StartsUsing',
+      netRegex: { id: ['AE66', 'AE98'], capture: false },
+      suppressSeconds: 2,
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Knockback Cleave — Sidestep / Arm\'s Length!' } },
+    },
+    {
+      id: 'PT Low Frontal Cones',
+      type: 'StartsUsing',
+      netRegex: { id: ['AE5B', 'AE5C', 'AE60', 'AE63', 'AE68', 'AE6C', 'AE6D', 'AE74', 'AE82', 'AE8E', 'AE97', 'AE9A', 'AEAE', 'AEB6'], capture: false },
+      suppressSeconds: 2,
+      response: Responses.awayFromFront(),
+    },
+    {
+      id: 'PT Low Point-Blank Out',
+      type: 'StartsUsing',
+      netRegex: { id: ['AE5F', 'AE67', 'AE70', 'AE80', 'AE84', 'AE85', 'AE90', 'AE99', 'AEAD', 'AF33'], capture: false },
+      suppressSeconds: 2,
+      response: Responses.getOut(),
+    },
+    {
+      id: 'PT Low One-two March',
+      type: 'StartsUsing',
+      netRegex: { id: 'AEA4', capture: false },
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Double Line Dash — Sidestep!' } },
+    },
+    {
+      id: 'PT Low Rainbow Road',
+      type: 'StartsUsing',
+      netRegex: { id: 'AE77', capture: false },
+      alertText: (_data, _matches, output) => output.text(),
+      outputStrings: { text: { en: 'Rainbow Road — Get Out / Dodge!' } },
+    },
+  ],
+});
