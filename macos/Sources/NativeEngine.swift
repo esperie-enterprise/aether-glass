@@ -415,6 +415,7 @@ final class NativeEngine {
             || jsonText.contains("\"ChangeZone\"")
             || jsonText.contains("\"ChangePrimaryPlayer\"")
             || jsonText.contains("\"PartyChanged\"")
+            || jsonText.contains("\"onPlayerChangedEvent\"")
             || (isCombatData && activeZone == nil)
         else {
             return
@@ -469,6 +470,14 @@ final class NativeEngine {
                 }
                 partyMembers = members
                 syncPartyToJSC()
+            }
+        case "onPlayerChangedEvent":
+            if let detail = obj["detail"] as? [String: Any] {
+                let cur = (detail["currentHP"] as? Int) ?? Int((detail["currentHP"] as? Double) ?? 0)
+                let max = (detail["maxHP"] as? Int) ?? Int((detail["maxHP"] as? Double) ?? 0)
+                if cur > 0 || max > 0 {
+                    jscRunner.updatePlayerHP(current: cur, max: max)
+                }
             }
         case "LogLine":
             if let arr = obj["line"] as? [Any] {
@@ -547,6 +556,28 @@ final class NativeEngine {
                     syncPartyToJSC()
                 }
             }
+        }
+
+        // Track real-time primary player HP/MaxHP (needed by Ridorana Construct 7 Math & HP-check mechanics)
+        if code == "38", fields.count > 6,
+           (fields[2] == primaryPlayerId || (!fields[3].isEmpty && fields[3] == primaryPlayerName)),
+           let cur = Int(fields[5]), let max = Int(fields[6])
+        {
+            jscRunner.updatePlayerHP(current: cur, max: max)
+            return
+        }
+        if code == "39", fields.count > 5,
+           (fields[2] == primaryPlayerId || (!fields[3].isEmpty && fields[3] == primaryPlayerName)),
+           let cur = Int(fields[4]), let max = Int(fields[5])
+        {
+            jscRunner.updatePlayerHP(current: cur, max: max)
+            return
+        }
+        if (code == "21" || code == "22"), fields.count > 25,
+           (fields[6] == primaryPlayerId || (!fields[7].isEmpty && fields[7] == primaryPlayerName)),
+           let cur = Int(fields[24]), let max = Int(fields[25]), cur > 0 || max > 0
+        {
+            jscRunner.updatePlayerHP(current: cur, max: max)
         }
 
         if code == "33", fields.count > 3 {

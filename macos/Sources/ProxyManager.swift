@@ -69,7 +69,7 @@ final class ProxyManager {
         let task = URLSession.shared.webSocketTask(with: url)
         self.directTapTask = task
         task.resume()
-        let sub = #"{"call":"subscribe","events":["LogLine","ChangeZone","ChangePrimaryPlayer","PartyChanged","CombatData"]}"#
+        let sub = #"{"call":"subscribe","events":["LogLine","ChangeZone","ChangePrimaryPlayer","PartyChanged","CombatData","onPlayerChangedEvent"]}"#
         task.send(.string(sub)) { _ in }
         receiveDirectTapLoop(task: task)
     }

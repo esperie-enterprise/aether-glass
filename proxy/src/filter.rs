@@ -37,6 +37,13 @@ fn is_player_id(id: &str) -> bool {
     id.len() == 8 && id.starts_with("10")
 }
 
+/// Returns true when an HP field represents a low non-zero value (`1..=99`),
+/// such as Ridorana Lighthouse Construct 7's Subtract math mechanic (`1..=9` HP).
+#[inline]
+fn is_low_hp(val: &str) -> bool {
+    !val.is_empty() && val.len() <= 2 && val != "0" && val.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Core filter predicate operating directly on the parsed `line` fields of a `LogLine` event.
 ///
 /// Returns `true` if the line should be forwarded to cactbot raidboss, or `false` if it can
@@ -48,10 +55,23 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
 
     match code {
         // High-frequency state/telemetry lines never used by raidboss triggers or timelines:
-        // 24=NetworkDoT, 31=NetworkGauge, 37=NetworkEffectResult, 38=StatusEffect,
-        // 39=NetworkUpdateHP, 42=StatusList3, 250=ProcessInfo, 251=Debug, 252=PacketDump,
-        // 270=ActorMove
-        "24" | "31" | "37" | "38" | "39" | "42" | "250" | "251" | "252" | "270" => false,
+        // 24=NetworkDoT, 31=NetworkGauge, 37=NetworkEffectResult, 42=StatusList3,
+        // 250=ProcessInfo, 251=Debug, 252=PacketDump, 270=ActorMove
+        "24" | "31" | "37" | "42" | "250" | "251" | "252" | "270" => false,
+
+        // StatusEffect (`38|ts|id|name|jobFlags|curHp|maxHp|...`) & NetworkUpdateHP (`39|ts|id|name|curHp|maxHp|...`):
+        // Normally dropped (high frequency), EXCEPT when a player's HP/MaxHP drops to 1..=99
+        // (e.g., Ridorana Lighthouse Construct 7 Subtract math phase) -> ~0% overhead, 100% accuracy.
+        "38" => {
+            fields.get(2).map(|id| is_player_id(id)).unwrap_or(false)
+                && (fields.get(5).map(|h| is_low_hp(h)).unwrap_or(false)
+                    || fields.get(6).map(|h| is_low_hp(h)).unwrap_or(false))
+        }
+        "39" => {
+            fields.get(2).map(|id| is_player_id(id)).unwrap_or(false)
+                && (fields.get(4).map(|h| is_low_hp(h)).unwrap_or(false)
+                    || fields.get(5).map(|h| is_low_hp(h)).unwrap_or(false))
+        }
 
         // Chat / GameLog (`00|ts|chatCode|speaker|text`)
         "00" => fields
@@ -101,9 +121,9 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
 
 /// Filter predicate for a raw ACT pipe-delimited log line string.
 pub fn should_forward_raw_line(raw: &str) -> bool {
-    let mut fields = [""; 6];
+    let mut fields = [""; 7];
     let mut count = 0;
-    for part in raw.split('|').take(6) {
+    for part in raw.split('|').take(7) {
         fields[count] = part;
         count += 1;
     }
@@ -131,8 +151,8 @@ pub fn evaluate_ws_message(text: &str) -> (bool, bool) {
     }
 
     if let Some(arr) = val.get("line").and_then(Value::as_array) {
-        let mut fields = [""; 6];
-        let count = arr.len().min(6);
+        let mut fields = [""; 7];
+        let count = arr.len().min(7);
         for (i, item) in arr.iter().take(count).enumerate() {
             fields[i] = item.as_str().unwrap_or("");
         }

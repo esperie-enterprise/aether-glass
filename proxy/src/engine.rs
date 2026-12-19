@@ -548,6 +548,7 @@ impl AetherEngine {
             && !json_text.contains("\"ChangeZone\"")
             && !json_text.contains("\"ChangePrimaryPlayer\"")
             && !json_text.contains("\"PartyChanged\"")
+            && !json_text.contains("\"onPlayerChangedEvent\"")
             && !(is_combat_data && self.active_zone.is_none())
         {
             return Vec::new();
@@ -635,6 +636,20 @@ impl AetherEngine {
                     }
                     self.party_members = members;
                     self.sync_party_to_js();
+                }
+                Vec::new()
+            }
+            "onPlayerChangedEvent" => {
+                if let Some(detail) = val.get("detail") {
+                    let cur = detail
+                        .get("currentHP")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0) as u32;
+                    let max = detail.get("maxHP").and_then(Value::as_u64).unwrap_or(0) as u32;
+                    if cur > 0 || max > 0 {
+                        #[cfg(feature = "js")]
+                        self.js_runner.update_player_hp(cur, max);
+                    }
                 }
                 Vec::new()
             }
@@ -733,6 +748,58 @@ impl AetherEngine {
                             self.primary_player_job = job.to_string();
                             self.primary_player_role = role.to_string();
                             self.sync_party_to_js();
+                        }
+                    }
+                }
+            }
+        }
+
+        // Track real-time primary player HP/MaxHP (needed by Ridorana Construct 7 Math & HP-check mechanics)
+        if code == "38" {
+            if let (Some(&cid), Some(&cname), Some(&cur_s), Some(&max_s)) =
+                (fields.get(2), fields.get(3), fields.get(5), fields.get(6))
+            {
+                let is_me = self.primary_player_id.as_deref() == Some(cid)
+                    || (!cname.is_empty() && self.primary_player_name.as_deref() == Some(cname));
+                if is_me {
+                    if let (Ok(cur), Ok(max)) = (cur_s.parse::<u32>(), max_s.parse::<u32>()) {
+                        #[cfg(feature = "js")]
+                        self.js_runner.update_player_hp(cur, max);
+                        #[cfg(not(feature = "js"))]
+                        let _ = (cur, max);
+                    }
+                }
+            }
+            return out;
+        }
+        if code == "39" {
+            if let (Some(&cid), Some(&cname), Some(&cur_s), Some(&max_s)) =
+                (fields.get(2), fields.get(3), fields.get(4), fields.get(5))
+            {
+                let is_me = self.primary_player_id.as_deref() == Some(cid)
+                    || (!cname.is_empty() && self.primary_player_name.as_deref() == Some(cname));
+                if is_me {
+                    if let (Ok(cur), Ok(max)) = (cur_s.parse::<u32>(), max_s.parse::<u32>()) {
+                        #[cfg(feature = "js")]
+                        self.js_runner.update_player_hp(cur, max);
+                        #[cfg(not(feature = "js"))]
+                        let _ = (cur, max);
+                    }
+                }
+            }
+            return out;
+        }
+        if matches!(code, "21" | "22") {
+            if let (Some(&tid), Some(&tname), Some(&cur_s), Some(&max_s)) =
+                (fields.get(6), fields.get(7), fields.get(24), fields.get(25))
+            {
+                let is_me = self.primary_player_id.as_deref() == Some(tid)
+                    || (!tname.is_empty() && self.primary_player_name.as_deref() == Some(tname));
+                if is_me {
+                    if let (Ok(cur), Ok(max)) = (cur_s.parse::<u32>(), max_s.parse::<u32>()) {
+                        if cur > 0 || max > 0 {
+                            #[cfg(feature = "js")]
+                            self.js_runner.update_player_hp(cur, max);
                         }
                     }
                 }

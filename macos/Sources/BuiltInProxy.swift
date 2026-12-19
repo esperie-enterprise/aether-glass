@@ -19,8 +19,13 @@ enum LogFilter {
     ]
 
     private static let droppedLineTypes: Set<String> = [
-        "24", "31", "37", "38", "39", "42", "250", "251", "252", "270",
+        "24", "31", "37", "42", "250", "251", "252", "270",
     ]
+
+    @inline(__always)
+    private static func isLowHP(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 2 && s != "0" && s.allSatisfy(\.isNumber)
+    }
 
     @inline(__always)
     private static func isPlayerId(_ id: String) -> Bool {
@@ -43,6 +48,10 @@ enum LogFilter {
             return true
         case "26", "30":
             return !(fields.count > 5 && isPlayerId(fields[5]))
+        case "38":
+            return fields.count > 6 && isPlayerId(fields[2]) && (isLowHP(fields[5]) || isLowHP(fields[6]))
+        case "39":
+            return fields.count > 5 && isPlayerId(fields[2]) && (isLowHP(fields[4]) || isLowHP(fields[5]))
         case "261":
             let isChange = fields.count > 2 && fields[2] == "Change"
             let isPlayer = fields.count > 3 && isPlayerId(fields[3])
@@ -54,9 +63,9 @@ enum LogFilter {
 
     static func shouldForwardRawLine(_ raw: String) -> Bool {
         var fields: [String] = []
-        fields.reserveCapacity(6)
+        fields.reserveCapacity(7)
         var start = raw.startIndex
-        while fields.count < 6 {
+        while fields.count < 7 {
             if let pipe = raw[start...].firstIndex(of: "|") {
                 fields.append(String(raw[start..<pipe]))
                 start = raw.index(after: pipe)

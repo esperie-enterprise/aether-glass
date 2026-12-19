@@ -17,6 +17,8 @@ final class JSCTriggerRunner {
     private var lastJob: String = "ADV"
     private var lastRole: String = "dps"
     private var lastParty: [PartyMemberInfo] = []
+    private var lastCurrentHP: Int = 0
+    private var lastMaxHP: Int = 0
 
     func loadZone(
         preamble: String?,
@@ -82,12 +84,23 @@ final class JSCTriggerRunner {
         }
     }
 
+    func updatePlayerHP(current: Int, max: Int) {
+        self.lastCurrentHP = current
+        self.lastMaxHP = max
+        if let ctx = context, let fn = ctx.objectForKeyedSubscript("__aetherUpdateHP") {
+            fn.call(withArguments: [current, max])
+        }
+    }
+
     private func syncStateToJS(in ctx: JSContext) {
         let payload: [[String: String]] = lastParty.map {
             ["name": $0.name, "job": $0.job, "role": $0.role]
         }
         if let fn = ctx.objectForKeyedSubscript("__aetherSyncParty") {
             fn.call(withArguments: [lastMe, lastJob, lastRole, payload])
+        }
+        if lastCurrentHP > 0 || lastMaxHP > 0, let hpFn = ctx.objectForKeyedSubscript("__aetherUpdateHP") {
+            hpFn.call(withArguments: [lastCurrentHP, lastMaxHP])
         }
     }
 
@@ -407,7 +420,7 @@ final class JSCTriggerRunner {
     function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
 
     var __aetherData = {};
-    var __partyState = { me: '', job: 'ADV', role: 'dps', members: [] };
+    var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0 };
     var __aetherInitData = null;
     var __aetherSuppressUntil = {};
     var __aetherLastEmit = {};
@@ -449,6 +462,8 @@ final class JSCTriggerRunner {
         me: __partyState.me,
         job: __partyState.job,
         role: __partyState.role,
+        currentHP: __partyState.currentHP,
+        maxHP: __partyState.maxHP,
         lang: 'en',
         parserLang: 'en',
         displayLang: 'en',
@@ -474,6 +489,13 @@ final class JSCTriggerRunner {
       __aetherData.job = __partyState.job;
       __aetherData.role = __partyState.role;
       __aetherData.party = __aetherMakePartyObj(__partyState.members);
+    }
+
+    function __aetherUpdateHP(cur, max) {
+      __partyState.currentHP = Number(cur) || 0;
+      __partyState.maxHP = Number(max) || 0;
+      __aetherData.currentHP = __partyState.currentHP;
+      __aetherData.maxHP = __partyState.maxHP;
     }
 
     __aetherResetData();

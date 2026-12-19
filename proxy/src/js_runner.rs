@@ -31,6 +31,10 @@ enum JsCmd {
         role: String,
         party: Vec<PartyMember>,
     },
+    UpdateHp {
+        current: u32,
+        max: u32,
+    },
     Evaluate {
         index: usize,
         code: String,
@@ -65,6 +69,8 @@ pub struct JsTriggerRunner {
     last_job: String,
     last_role: String,
     last_party: Vec<PartyMember>,
+    last_current_hp: u32,
+    last_max_hp: u32,
 }
 
 impl JsTriggerRunner {
@@ -76,6 +82,8 @@ impl JsTriggerRunner {
             last_job: "ADV".to_string(),
             last_role: "dps".to_string(),
             last_party: Vec::new(),
+            last_current_hp: 0,
+            last_max_hp: 0,
         }
     }
 
@@ -174,6 +182,12 @@ impl JsTriggerRunner {
         });
     }
 
+    pub fn update_player_hp(&mut self, current: u32, max: u32) {
+        self.last_current_hp = current;
+        self.last_max_hp = max;
+        self.send_cmd(JsCmd::UpdateHp { current, max });
+    }
+
     pub fn evaluate_trigger(
         &mut self,
         index: usize,
@@ -255,6 +269,12 @@ fn js_worker_loop(rx: mpsc::Receiver<JsCmd>) {
             } => {
                 if let Some(ref mut c) = ctx {
                     sync_party_in_ctx(c, &me, &job, &role, &party);
+                }
+            }
+            JsCmd::UpdateHp { current, max } => {
+                if let Some(ref mut c) = ctx {
+                    let script = format!("__aetherUpdateHP({current}, {max});");
+                    let _ = c.eval(Source::from_bytes(&script));
                 }
             }
             JsCmd::Evaluate {
@@ -704,7 +724,7 @@ var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o
 function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
 
 var __aetherData = {};
-var __partyState = { me: '', job: 'ADV', role: 'dps', members: [] };
+var __partyState = { me: '', job: 'ADV', role: 'dps', members: [], currentHP: 0, maxHP: 0 };
 var __aetherInitData = null;
 var __aetherSuppressUntil = {};
 var __aetherLastEmit = {};
@@ -738,6 +758,7 @@ function __aetherResetData() {
   var initObj = (typeof __aetherInitData === 'function') ? (__aetherInitData() || {}) : {};
   __aetherData = Object.assign({}, initObj, {
     me: __partyState.me, job: __partyState.job, role: __partyState.role,
+    currentHP: __partyState.currentHP, maxHP: __partyState.maxHP,
     lang: 'en', parserLang: 'en', displayLang: 'en',
     options: { Debug: false, DisplayLanguage: 'en', AlertsLanguage: 'en', TimelineLanguage: 'en', ParserLanguage: 'en' },
     triggerSetConfig: {},
@@ -761,6 +782,12 @@ function __aetherSyncParty(me, job, role, members) {
   __aetherData.job = __partyState.job;
   __aetherData.role = __partyState.role;
   __aetherData.party = __aetherMakePartyObj(__partyState.members);
+}
+function __aetherUpdateHP(cur, max) {
+  __partyState.currentHP = Number(cur) || 0;
+  __partyState.maxHP = Number(max) || 0;
+  __aetherData.currentHP = __partyState.currentHP;
+  __aetherData.maxHP = __partyState.maxHP;
 }
 __aetherResetData();
 
