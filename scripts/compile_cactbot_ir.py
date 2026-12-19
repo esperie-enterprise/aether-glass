@@ -964,12 +964,13 @@ def compile_trigger_block(
     """
     syms = const_syms or {}
     pmap = prop_map or {}
-    m_id = re.search(r"\bid\s*:\s*['\"]([^'\"]+)['\"]", block)
+    m_id = re.search(r"\bid\s*:\s*(?:'((?:\\.|[^'\\])+)'|\"((?:\\.|[^\"\\])+)\")", block)
     m_type = re.search(r"\btype\s*:\s*['\"]([A-Za-z0-9_]+)['\"]", block)
     if not m_id or not m_type:
         return None, None
 
-    trig_id = m_id.group(1)
+    raw_id = m_id.group(1) if m_id.group(1) is not None else m_id.group(2)
+    trig_id = raw_id.replace("\\'", "'").replace('\\"', '"')
     ev_type = m_type.group(1)
     act_code = TYPE_TO_ACT_CODE.get(ev_type)
     if not act_code:
@@ -1079,13 +1080,14 @@ def compile_trigger_block(
             if m_out and "=>" in rhs and "{" not in rhs:
                 key_name = m_out.group(1)
                 m_os = re.search(
-                    rf"\b{re.escape(key_name)}\s*:\s*\{{\s*en\s*:\s*['\"]([^'\"]+)['\"]",
+                    rf"\b{re.escape(key_name)}\s*:\s*\{{\s*en\s*:\s*(?:'((?:\\.|[^'\\])+)'|\"((?:\\.|[^\"\\])+)\")",
                     block,
                     re.DOTALL,
                 )
                 if m_os:
                     level = lvl_name
-                    text = m_os.group(1)
+                    raw_en = m_os.group(1) if m_os.group(1) is not None else m_os.group(2)
+                    text = raw_en.replace("\\'", "'").replace('\\"', '"')
                     break
                 m_os_ref = re.search(
                     rf"\b{re.escape(key_name)}\s*:\s*Outputs\.([A-Za-z0-9_]+)",

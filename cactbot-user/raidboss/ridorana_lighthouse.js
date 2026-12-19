@@ -142,6 +142,227 @@
         },
         outputStrings: ridoranaMathOutputs('Prime Number (2, 3, 5, 7, 11) — Check HP!'),
       },
+
+      // ===================== FAMFRIT, THE DARKENING CLOUD =====================
+      {
+        id: 'Ridorana Famfrit Water IV',
+        type: 'StartsUsing',
+        netRegex: { id: '2C3D', source: 'Famfrit, The Darkening Cloud', capture: false },
+        suppressSeconds: 5,
+        response: Responses.aoe(),
+      },
+      {
+        id: 'Ridorana Famfrit Dark Ewer',
+        type: 'StartsUsing',
+        netRegex: { id: '2C43', source: 'Famfrit, The Darkening Cloud', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dark Ewer — Dodge Water Jugs Crossing Arena!' },
+        },
+      },
+      {
+        id: 'Ridorana Famfrit Darkening Rainfall',
+        type: 'StartsUsing',
+        netRegex: { id: '2C3F', source: 'Famfrit, The Darkening Cloud', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Darkening Rainfall — Avoid Puddles & Burn Dark Rain Adds!' },
+        },
+      },
+      {
+        id: 'Ridorana Famfrit Darkening Deluge',
+        type: 'StartsUsing',
+        netRegex: { id: '2C56', source: 'Famfrit, The Darkening Cloud', capture: false },
+        suppressSeconds: 5,
+        response: Responses.aoe(),
+      },
+
+      // ===================== BELIAS, THE GIGAS =====================
+      {
+        id: 'Ridorana Belias Fire IV',
+        type: 'StartsUsing',
+        netRegex: { id: '2CDC', source: 'Belias, The Gigas', capture: false },
+        suppressSeconds: 5,
+        response: Responses.aoe(),
+      },
+      {
+        id: 'Ridorana Belias Time Eruption Move',
+        type: 'Ability',
+        netRegex: { id: '2CDF', source: 'Belias, The Gigas', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Move Into Exploded Fast Clock Tile!' },
+        },
+      },
+      {
+        id: 'Ridorana Belias Crimson Cyclone',
+        type: 'StartsUsing',
+        netRegex: { id: ['2CE2', '2D5F'], source: 'Belias, The Gigas', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Crimson Cyclone — Watch Arena Edge & Dodge Charge Lanes!' },
+        },
+      },
+      {
+        id: 'Ridorana Belias The Hand Of Time',
+        type: 'StartsUsing',
+        netRegex: { id: '2CE5', source: 'Belias, The Gigas', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Hand of Time — Tethered Players Stretch Outside; Avoid Tether Paths!' },
+        },
+      },
+      {
+        id: 'Ridorana Belias Hellfire',
+        type: 'StartsUsing',
+        netRegex: { id: '2CE8', source: 'Belias, The Gigas', capture: false },
+        suppressSeconds: 5,
+        response: Responses.bigAoe(),
+      },
+
+      // ===================== CONSTRUCT 7 (NON-MATH) =====================
+      {
+        id: 'Ridorana Construct Compress',
+        type: 'StartsUsing',
+        netRegex: { id: ['2C5C', '2C5D'], source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Compress — Dodge Line/Cross AoEs!' },
+        },
+      },
+      {
+        id: 'Ridorana Construct Lithobrake',
+        type: 'StartsUsing',
+        netRegex: { id: ['2C68', '2D1E'], source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Lithobrake (Proximity) — Move Away & Prepare for Dispose!' },
+        },
+      },
+      {
+        id: 'Ridorana Construct Incinerate',
+        type: 'StartsUsing',
+        netRegex: { id: ['2C64', '2CC8', '2D5C', '2D5D'], source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Incinerate (Raidwide) — Mitigate & Heal Up!' },
+        },
+      },
+      {
+        id: 'Ridorana Construct Computation Mode',
+        type: 'StartsUsing',
+        netRegex: { id: '2C57', source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Computation Mode — Prepare for Math Phase!' },
+        },
+      },
+      {
+        id: 'Ridorana Construct Tartarus Mode',
+        type: 'StartsUsing',
+        netRegex: { id: '2C58', source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Tartarus Mode — Alliance Split Add Phase!' },
+        },
+      },
+      {
+        id: 'Ridorana Construct Annihilation Mode',
+        type: 'StartsUsing',
+        netRegex: { id: '2C59', source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        response: Responses.bigAoe(),
+      },
+      {
+        id: 'Ridorana Construct Ventilate',
+        type: 'StartsUsing',
+        netRegex: { id: '2C69', source: 'Construct 7', capture: false },
+        suppressSeconds: 5,
+        response: Responses.knockback(),
+      },
+
+      // ===================== YIAZMAT =====================
+      {
+        id: 'Ridorana Yiazmat Dust Storm',
+        type: 'StartsUsing',
+        netRegex: { id: '2C36', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        response: Responses.aoe(),
+      },
+      {
+        id: 'Ridorana Yiazmat Magnetic Genesis',
+        type: 'StartsUsing',
+        netRegex: { id: '2C2B', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Magnetic Genesis — Stand on Opposite Polarity Floor Before Cyclone!' },
+        },
+      },
+      {
+        id: 'Ridorana Yiazmat Summon',
+        type: 'StartsUsing',
+        netRegex: { id: '2C37', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Wind Orbs Spawning — Watch Arena AoEs!' },
+        },
+      },
+      {
+        id: 'Ridorana Yiazmat Death Strike',
+        type: 'StartsUsing',
+        netRegex: { id: ['2C33', '2C34'], source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        response: Responses.stackMarker(),
+      },
+      {
+        id: 'Ridorana Yiazmat Cyclone',
+        type: 'StartsUsing',
+        netRegex: { id: '2C23', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Cyclone (Raidwide) — Stay Grounded on Opposite Magnetic Floor!' },
+        },
+      },
+      {
+        id: 'Ridorana Yiazmat Solar Storm',
+        type: 'StartsUsing',
+        netRegex: { id: '2C2C', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        response: Responses.bigAoe(),
+      },
+      {
+        id: 'Ridorana Yiazmat Gale Gaol',
+        type: 'StartsUsing',
+        netRegex: { id: '2C2D', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        infoText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Gale Gaol — Stay Inside Arena & Avoid Outer Wind Wall!' },
+        },
+      },
+      {
+        id: 'Ridorana Yiazmat Growing Threat',
+        type: 'StartsUsing',
+        netRegex: { id: '2C32', source: 'Yiazmat', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Growing Threat — Boss Damage Up! Mitigate & Burn!' },
+        },
+      },
     ],
   });
 })();

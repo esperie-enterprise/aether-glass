@@ -275,7 +275,8 @@ const triggerSet = {
         {
             id: 'San dOria Second Walk Faithbound Kirin Striking Left',
             type: 'StartsUsing',
-            netRegex: { id: 'ADAF', source: 'Faithbound Kirin', capture: false },
+            netRegex: { id: ['ADAF', 'AD94'], source: 'Faithbound Kirin', capture: false },
+            suppressSeconds: 3,
             infoText: (_data, _matches, output) => {
                 return output.awayTethered({ dir: output.west() });
             },
@@ -907,21 +908,20 @@ const triggerSet = {
             },
         },
         {
-            // ACAF - aoe under boss -> cleave
-            // ACAE - aoe under boss => cleave + stack
+            // ACAF, ACB0 - aoe under boss -> cleave
+            // ACAE, ACAD - aoe under boss => cleave + stack
             // ACB1 - cleave
             // ACC0 - stack Empyreal Banish IV
-            // TODO: Revist
             id: 'San dOria Second Walk Kam\'lanaut Great Wheel',
             type: 'Ability',
-            netRegex: { id: 'ACAF', source: 'Kam\'lanaut', capture: false },
+            netRegex: { id: ['ACAF', 'ACB0'], source: 'Kam\'lanaut', capture: false },
             suppressSeconds: 1,
             response: Responses.getBehind(),
         },
         {
             id: 'San dOria Second Walk Kam\'lanaut Great Wheel Stack',
             type: 'Ability',
-            netRegex: { id: 'ACAE', source: 'Kam\'lanaut', capture: false },
+            netRegex: { id: ['ACAE', 'ACAD'], source: 'Kam\'lanaut', capture: false },
             suppressSeconds: 1,
             alertText: (_data, _matches, output) => output.behindStack(),
             outputStrings: {
@@ -1329,6 +1329,165 @@ const triggerSet = {
             outputStrings: {
                 text: {
                     en: 'Avoid exalines x6',
+                },
+            },
+        },
+        // ----------------------
+        // Gap-Fill Actionable Triggers
+        {
+            id: 'San dOria Second Walk Faithbound Kirin Mighty Grip',
+            type: 'StartsUsing',
+            netRegex: { id: 'ADB1', source: 'Faithbound Kirin', capture: false },
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Adds Phase — Kill Chiseled Arms',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Faithbound Kirin Captivator',
+            type: 'StartsUsing',
+            netRegex: { id: 'ADB3', source: 'Faithbound Kirin', capture: false },
+            alarmText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Burn Chiseled Arms — Enrage Cast!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Omega, the One Surface Missile',
+            type: 'StartsUsing',
+            netRegex: { id: 'B075', source: 'Omega, the One', capture: false },
+            suppressSeconds: 5,
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Dodge Sequential Grid AoEs',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Ultima, the Feared Tractor Field',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD12', source: 'Ultima, the Feared', capture: false },
+            suppressSeconds: 5,
+            alarmText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Jump to Other Airship!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Ultima, the Feared Citadel Siege',
+            type: 'StartsUsing',
+            netRegex: { id: ['AD14', 'AD15', 'AD16', 'AD17'], source: 'Ultima, the Feared', capture: false },
+            suppressSeconds: 5,
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Dodge Airship Line AoEs',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Kam\'lanaut Esoteric Scrivening',
+            type: 'StartsUsing',
+            netRegex: { id: 'ACB2', source: 'Kam\'lanaut', capture: false },
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Phase Transition — Prep Mitigation (Shockwave & Big AoE)',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Kam\'lanaut Esoteric Palisade',
+            type: 'StartsUsing',
+            netRegex: { id: 'ACB6', source: 'Kam\'lanaut', capture: false },
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Elemental Crystals Spawning — Watch Safe Side',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Sleepga',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD58', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Get Behind Boss (Frontal Sleep Cone)!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Duplicate',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD77', source: 'Eald\'narche', capture: false },
+            infoText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Tile AoEs — Watch Arrow Expansion',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Excelsior',
+            type: 'StartsUsing',
+            netRegex: { id: 'B040', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Move Center — Arena Shrinking!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Phase Shift',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD59', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Big Raidwide + Arena Transition — Mitigate!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Visions of Paradise',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD75', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Tiles Shifting — Move to Safe Tile!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Stellar Burst',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD72', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Stack on Tethered Player!',
+                },
+            },
+        },
+        {
+            id: 'San dOria Second Walk Eald\'narche Ancient Triad',
+            type: 'StartsUsing',
+            netRegex: { id: 'AD5F', source: 'Eald\'narche', capture: false },
+            alertText: (_data, _matches, output) => output.text(),
+            outputStrings: {
+                text: {
+                    en: 'Ancient Triad — Dodge Elemental Hazards!',
                 },
             },
         },

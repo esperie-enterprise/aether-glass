@@ -81,6 +81,16 @@
         response: Responses.stackMarkerOn(),
       },
       {
+        id: 'R7N It Came from the Dirt',
+        type: 'StartsUsing',
+        netRegex: { id: 'A527', source: 'Brute Abombinator', capture: false },
+        suppressSeconds: 4,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Move Out of Stack Spot Immediately!' },
+        },
+      },
+      {
         id: 'R7N Quarry Swamp',
         type: 'StartsUsing',
         netRegex: { id: 'A52D', source: 'Brute Abombinator', capture: false },
@@ -88,6 +98,17 @@
         alarmText: (_data, _matches, output) => output.text(),
         outputStrings: {
           text: { en: 'HIDE Behind Petrified Add (Line of Sight Boss!)' },
+        },
+      },
+      {
+        id: 'R7N Explosion',
+        type: 'StartsUsing',
+        netRegex: { id: 'A52E', source: 'Brute Abombinator', capture: false },
+        suppressSeconds: 10,
+        durationSeconds: 8,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Proximity Explosions — Start Near 3rd Marker, Rotate Into 1st!' },
         },
       },
       {

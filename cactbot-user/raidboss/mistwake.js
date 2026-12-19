@@ -140,6 +140,16 @@
           text: { en: 'Multi-Hit Stack x3 on ${player} — Stay Stacked!' },
         },
       },
+      {
+        id: 'Mistwake Treno Amdusias Thunder Spread',
+        type: 'StartsUsing',
+        netRegex: { source: 'Amdusias', id: 'B11F', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Spread Out in Safe Zone (Thunder)' },
+        },
+      },
 
       // ---------------------- Thundergust Griffin ----------------------
       {
@@ -178,6 +188,16 @@
         infoText: (_data, _matches, output) => output.text(),
         outputStrings: {
           text: { en: 'Storm Cloud Spawning on Edge — Watch Moving Lane' },
+        },
+      },
+      {
+        id: 'Mistwake Thundergust Griffin Electrifying Flight',
+        type: 'StartsUsing',
+        netRegex: { source: 'Shock Storm', id: 'B0F4', capture: false },
+        suppressSeconds: 5,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dodge Moving Storm Cloud Lane' },
         },
       },
       {

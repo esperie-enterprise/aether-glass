@@ -62,6 +62,16 @@
         },
       },
       {
+        id: 'Doomtrain Aether Surge',
+        type: 'StartsUsing',
+        netRegex: { id: 'B24A', source: 'Aether', capture: false },
+        suppressSeconds: 4,
+        alertText: (_data, _matches, output) => output.text(),
+        outputStrings: {
+          text: { en: 'Dodge Central Aether Cones & Watch Ghost Train Cleave!' },
+        },
+      },
+      {
         id: 'Doomtrain Phase Tracker Add Phase End',
         type: 'Ability',
         netRegex: { id: 'B24C', capture: false },

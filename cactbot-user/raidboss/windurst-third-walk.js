@@ -689,7 +689,8 @@ Options.Triggers.push({
     {
       id: 'Windurst Shinryu Atomic Tail',
       type: 'StartsUsing',
-      netRegex: { id: 'BFEA', capture: false },
+      netRegex: { id: ['BFE8', 'BFEA'], capture: false },
+      suppressSeconds: 5,
       alertText: 'Go UPPER Platform!',
     },
     {
@@ -809,6 +810,93 @@ Options.Triggers.push({
       type: 'StartsUsing',
       netRegex: { id: 'C009', capture: false },
       alertText: 'Avoid Sword Cones!',
+    },
+
+    // =========================================================================
+    // GAP-FILL ACTIONABLE TRIGGERS (ALL 4 BOSSES)
+    // =========================================================================
+    {
+      id: 'Windurst Shantotto Groundbreaking Quake',
+      type: 'StartsUsing',
+      netRegex: { id: 'C413', capture: false },
+      infoText: 'Stone Walls Slamming — Stand in Safe Gap!',
+    },
+    {
+      id: 'Windurst Shantotto Meteoric Rhyme',
+      type: 'StartsUsing',
+      netRegex: { id: 'C406', capture: false },
+      infoText: 'Falling Meteor Puddles — Keep Moving & Watch Proximity!',
+    },
+    {
+      id: 'Windurst Alexander Divine Arrow Rings In To Out',
+      type: 'StartsUsing',
+      netRegex: { id: 'C3D3', capture: false },
+      suppressSeconds: 5,
+      alertText: 'Rings In to Out — Start Out, Step In!',
+    },
+    {
+      id: 'Windurst Alexander Divine Arrow Rings Out To In',
+      type: 'StartsUsing',
+      netRegex: { id: 'C3D8', capture: false },
+      suppressSeconds: 5,
+      alertText: 'Rings Out to In — Start In, Step Out!',
+    },
+    {
+      id: 'Windurst Alexander Gordius Shock',
+      type: 'StartsUsing',
+      netRegex: { id: 'C3E8', capture: false },
+      suppressSeconds: 5,
+      infoText: 'Gordius AoEs — Out of Chariot / In on Donut!',
+    },
+    {
+      id: 'Windurst Alexander Reinforcements',
+      type: 'StartsUsing',
+      netRegex: { id: 'C3EA', capture: false },
+      infoText: 'Tethered Adds — Dodge Electrify Circles (2 => 1)!',
+    },
+    {
+      id: 'Windurst Promathia False Genesis',
+      type: 'StartsUsing',
+      netRegex: { id: 'C4A7', capture: false },
+      alarmText: 'Get Into a Safe Square Platform + Mitigate!',
+    },
+    {
+      id: 'Windurst Promathia Empty Seed',
+      type: 'StartsUsing',
+      netRegex: { id: 'C4AD', capture: false },
+      suppressSeconds: 5,
+      alarmText: 'Knockback — Angle Into Corner Wall or Arm\'s Length!',
+    },
+    {
+      id: 'Windurst Promathia Deadly Rebirth Enrage',
+      type: 'StartsUsing',
+      netRegex: { id: 'C4AC', capture: false },
+      alarmText: 'Intermission Enrage — Burn Memory Receptacle!',
+    },
+    {
+      id: 'Windurst Shinryu Hollow King Starflare',
+      type: 'StartsUsing',
+      netRegex: { id: ['BFE4', 'C016'], capture: false },
+      suppressSeconds: 5,
+      alertText: 'Crossing Grid Lines x2 — Dodge 1 => 2!',
+    },
+    {
+      id: 'Windurst Hollow King Burst',
+      type: 'StartsUsing',
+      netRegex: { id: 'C012', capture: false },
+      alertText: 'Expanding Ring Waves — Dodge Out => Step In!',
+    },
+    {
+      id: 'Windurst Hollow King Cosmic Flame',
+      type: 'StartsUsing',
+      netRegex: { id: 'C00E', capture: false },
+      alertText: 'Exaflares — Dodge Travelling Circles!',
+    },
+    {
+      id: 'Windurst Hollow King Atomic Ray',
+      type: 'StartsUsing',
+      netRegex: { id: 'C00C', capture: false },
+      alertText: 'Timer Line AoEs — Watch Crossing Lines!',
     },
   ],
 });
