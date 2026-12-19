@@ -1,0 +1,287 @@
+<div align="center">
+
+<img src="docs/screenshots/hero-banner.svg" alt="AetherGlass — Native Zero-CEF Raidboss HUD, DPS Meter & O(1) Rust Pre-Filter Proxy for FFXIV" width="100%" />
+
+<br/>
+
+[![Latest Release](https://img.shields.io/github/v/release/esperie-enterprise/aether-glass?style=for-the-badge&color=38BDF8&label=Download)](https://github.com/esperie-enterprise/aether-glass/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-A78BFA?style=for-the-badge)](LICENSE)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-0EA5E9?style=for-the-badge&logo=apple&logoColor=white)](#-macos-installation-xiv-on-mac--iinact)
+[![Windows](https://img.shields.io/badge/Windows%20x64-Pure%20Rust%20.zip-10B981?style=for-the-badge&logo=windows&logoColor=white)](#-windows-installation-act--overlayplugin-wsserver)
+[![Release CI](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml/badge.svg)](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml)
+
+**Eliminate Chromium, Electron, and Wine CEF from your Final Fantasy XIV raids forever.**  
+Native Metal/CoreAnimation (`macOS`) & Direct Win32 Layered (`Windows`) Raidboss HUD, Job-Colored DPS Meter, Native OS TTS + PCM Chimes, and a Zero-Regex `O(1)` Rust Pre-Filter Proxy.
+
+[Screenshots](#-visual-showcase) • [Performance vs De-Facto Apps](#-performance-comparison-vs-de-facto-apps) • [macOS Install](#-macos-installation-xiv-on-mac--iinact) • [Windows Install](#-windows-installation-act--overlayplugin-wsserver) • [Architecture](#-architecture) • [Specs](specs/README.md)
+
+</div>
+
+---
+
+## Why AetherGlass?
+
+Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** around JavaScript regex pipelines that chew through **350,000+ combat log lines** per alliance raid—burning **400 MB – 1.5 GB of RAM**, fighting the game for GPU compositing time, and causing micro-stutters during 2-minute raid bursts.
+
+**AetherGlass** replaces the entire browser stack from the wire up:
+
+- **Zero-CEF, Zero-Electron, Zero-WebView Native Rendering** — Renders glassmorphic Raidboss callout banners, 30–60 fps timeline countdown bars, and a full 8-player job-colored DPS Meter directly via **macOS CoreAnimation/Metal** (`AetherGlass.app`) or **Windows Win32 Per-Pixel-Alpha DIB (`UpdateLayeredWindow`)** (`AetherGlass.exe`).
+- **Zero-Regex `O(1)` Rust WebSocket Pre-Filter** — Drops **85% – 94.7%** of player combat noise (auto-attacks, DoT ticks, actor movement, HP spam, player buffs, player chat) using pure byte-slice field indexing before triggers ever run—while preserving **100.0%** of boss casts and mechanics.
+- **425 Compiled FFXIV Zones (ARR → Dawntrail 7.x)** — Compiles cactbot triggers and timelines into a lazy-loaded **v2 per-zone Split IR** (`index.json` is just **43 KB** on boot). Static triggers run natively in Rust/Swift in microseconds; stateful mechanics execute in an `O(1)`-guarded embedded JS sandbox (**Apple `JavaScriptCore`** on macOS, pure-Rust **`boa_engine`** on Windows) with live `data.me`, `data.job`, `data.role`, and `data.party` state.
+- **0.0% Idle CPU & Native Low-Latency Audio** — Idle-sleep HUD timers pause completely out of combat. Callouts speak through native **macOS `AVSpeechSynthesizer`** or **Windows SAPI 5 COM**, backed by synthesized in-memory PCM chimes (`Alarm` / `Alert` / `Info`).
+- **Zero Game Modification** — Never hooks, patches, or touches `ffxiv_dx11.exe`. Connects strictly through the standard **OverlayPlugin WebSocket Server** (`ws://127.0.0.1:10501/ws`) exposed by **IINACT** (macOS) or **ACT** (Windows).
+
+---
+
+## 📸 Visual Showcase
+
+### Native Raidboss HUD & Native DPS Meter
+*Rendered natively with zero Chromium/WebKit overhead—click-through glassmorphic Alarm/Alert/Info banners, color-shifting countdown timeline bars, and real-time job-colored DPS/RDPS/Crit%/DH%/HPS rows.*
+
+<div align="center">
+  <img src="docs/screenshots/native-overlays.svg" alt="AetherGlass Native Raidboss HUD and Native DPS Meter" width="100%" />
+</div>
+
+<br/>
+
+### Live macOS Control Panel (`v0.6.0+`)
+*Real screenshot captured live alongside FFXIV on Apple Silicon: Rust `aether-proxy` connected, `Native Only (Zero WebKit)` active across 425 zones, live drop telemetry, Native DPS toggles, TTS voice picker, audio chimes, and one-click `Replay Test Fight` & `Rebuild IR`.*
+
+<div align="center">
+  <img src="docs/screenshots/control-panel.png" alt="AetherGlass macOS Control Panel Live Screenshot" width="520" />
+</div>
+
+---
+
+## ⚡ Performance Comparison vs De-Facto Apps
+
+<div align="center">
+  <img src="docs/screenshots/benchmarks.svg" alt="AetherGlass Performance Benchmarks vs Browsingway, ACT OverlayPlugin CEF, and Bunny HUD" width="100%" />
+</div>
+
+### Full Multi-Perspective Performance Matrix
+
+| Dimension | **AetherGlass** *(macOS)* | **AetherGlass** *(Windows)* | **Browsingway** *(Wine CEF)* | **Bunny HUD** *(macOS)* | **ACT OverlayPlugin** *(Win CEF)* | **Browser / Electron Overlays** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Physical RAM (Raidboss + DPS)** | **53.5 MB*** | **~25 – 40 MB** | 800 – 1,500 MB | 250 – 450 MB | 450 – 1,200 MB | 500 – 1,400 MB |
+| **Idle CPU (Out of Combat)** | **0.0%** | **0.0%** | 3 – 8% | 0.5 – 2% | 1 – 4% | 1 – 5% |
+| **2-Min Burst / 24-Man CPU Load** | **< 0.5%** *(O(1) Rust)* | **< 0.5%** *(O(1) Rust)* | High (Wine + CEF + JS regex) | Moderate (WKWebView JS regex) | Moderate–High (CEF + JS regex) | High (Chromium renderer) |
+| **GPU / Frame Pacing Impact** | **Zero** *(Metal CALayer)* | **Zero** *(CPU DIB → DWM)* | Heavy (Wine D3D/CEF copy) | Low–Mod (WebKit compositor) | Moderate (CEF GPU process) | Moderate–High (GPU process) |
+| **Combat Log Pre-Filter** | **O(1) Rust (85–94.7% cut)** | **O(1) Rust (85–94.7% cut)** | None (100% sent to JS) | None (100% sent to JS) | None (100% sent to JS) | None (100% sent to JS) |
+| **Trigger Engine** | **Native Swift + O(1) JSC** | **Native Rust + O(1) boa** | Full JS Regex per line | Full JS Regex per line | Full JS Regex per line | Full JS Regex per line |
+| **Trigger Dispatch Latency** | **< 0.1 ms** | **< 0.1 ms** | 8 – 35 ms (GC spikes) | 3 – 15 ms | 5 – 20 ms | 5 – 25 ms |
+| **Cold Startup Time** | **< 150 ms** *(43 KB IR)* | **< 100 ms** *(43 KB IR)* | 6 – 15 s | 1.5 – 3 s | 3 – 8 s | 3 – 10 s |
+| **Binary / Install Size** | **4.5 MB** *(0.9 + 3.6 MB)* | **~6 – 9 MB** *(single `.exe`)* | ~250+ MB (CEF + Wine) | ~15 MB + WebKit cache | ~220+ MB (CefSharp) | ~180 – 350 MB |
+| **TTS & Alert Chimes** | **AVSpeech + PCM Chimes** | **SAPI 5 COM + PCM Chimes** | Wine / WebAudio (fragile) | WebSpeech / WebAudio | SAPI / WebAudio | WebSpeech |
+| **Zero-WebView Native Mode** | **Yes** *(+ Hybrid fallback)* | **Yes** *(100% zero-WebView)* | No | No | No | No |
+| **Multi-Monitor Smart Auto-Hide** | **Yes** *(Space-aware)* | **Yes** *(`ffxiv_dx11.exe`)* | Partial | Basic | Manual / Plugin | No |
+| **FFXIV Patch Breakage Risk** | **Zero** *(WS API only)* | **Zero** *(WS API only)* | Dalamud ABI | Zero (WS API) | Zero (WS API) | Zero (WS API) |
+
+> **\*Live measured on macOS Apple Silicon (`footprint`):** `AetherGlass.app` = **50.0 MB** (`0.0%` CPU) + Rust `aether-proxy` = **3.5 MB** (`0.0%` CPU) = **53.5 MB total physical footprint**, replacing ~1.2 GB of Wine CEF (**95.5% memory reduction**).
+
+### Verified Real-Log Pre-Filter Benchmarks (`2,030,000` Real Dawntrail ACT Lines)
+
+Benchmarked across 18 real Dawntrail session logs from IINACT archives:
+
+| Encounter Type | Real Log Sample | Total Lines | Forwarded | Dropped | Noise Cut | Boss Casts (`20`) Kept | Mechanics (`27/33/35/257/260/266/267/273/274`) |
+| :--- | :--- | ---: | ---: | ---: | :---: | :---: | :---: |
+| **24-Man Alliance Raid** | *San d'Oria: The Second Walk* | 359,147 | 19,089 | 340,058 | **94.7%** | 693 / 693 (**100%**) | 880 / 880 (**100%**) |
+| **24-Man Alliance Raid** | *San d'Oria: The Second Walk (#2)* | 449,084 | 30,700 | 418,384 | **93.2%** | 891 / 891 (**100%**) | 1,050 / 1,050 (**100%**) |
+| **8-Man Raid** | *AAC Light-heavyweight M3* | 76,066 | 6,768 | 69,298 | **91.1%** | 343 / 343 (**100%**) | 237 / 237 (**100%**) |
+| **8-Man Trial** | *The Windward Wilds* | 44,888 | 5,174 | 39,714 | **88.5%** | 365 / 365 (**100%**) | 81 / 81 (**100%**) |
+| **8-Man Trial** | *Recollection* | 38,416 | 5,006 | 33,410 | **87.0%** | 145 / 145 (**100%**) | 291 / 291 (**100%**) |
+| **4-Man Dungeon** | *Tender Valley* | 37,618 | 4,474 | 33,144 | **88.1%** | 147 / 147 (**100%**) | 217 / 217 (**100%**) |
+| **Aggregate (18 Logs)** | **All Dawntrail Extracts** | **~2,030,000** | — | — | **~90% avg** | **6,774 / 6,774 (100%)** | **6,760 / 6,760 (100%)** |
+
+---
+
+## 🏗 Architecture
+
+```mermaid
+flowchart LR
+    subgraph GAME["FFXIV Game Host"]
+        MAC_GAME["macOS: XIV on Mac + IINACT"]
+        WIN_GAME["Windows: FFXIV + ACT + OverlayPlugin"]
+    end
+
+    subgraph PROXY["O(1) Rust Proxy & Trigger Core (127.0.0.1:10502)"]
+        FILT["Zero-Regex O(1) Filter\n85–94.7% Noise Dropped"]
+        ENG["425-Zone Split IR Engine\nNative + O(1)-Guarded JS\nParty/Job/Role + Timelines"]
+        DPS["CombatData DPS Parser\nTop-8 Job-Colored Stats"]
+    end
+
+    subgraph HOSTS["Zero-CEF Native Overlay Hosts"]
+        MAC_UI["macOS: AetherGlass.app\nAppKit + CoreAnimation HUD & DPS\nAVSpeech TTS + PCM Chimes + Hybrid WKWebView"]
+        WIN_UI["Windows: AetherGlass.exe\nPure-Rust Win32 Layered HUD & DPS\nSAPI 5 COM TTS + PCM Chimes + System Tray"]
+    end
+
+    MAC_GAME -- "ws://127.0.0.1:10501/ws" --> FILT
+    WIN_GAME -- "ws://127.0.0.1:10501/ws" --> FILT
+    FILT -- "/ws (filtered) & /hud" --> ENG
+    FILT -- "/ws/raw & /MiniParse" --> DPS
+    ENG --> MAC_UI
+    DPS --> MAC_UI
+    ENG --> WIN_UI
+    DPS --> WIN_UI
+```
+
+### Key Architectural Highlights
+- **v2 Per-Zone Split IR (`425` Zones, ARR → Dawntrail 7.x):** Compiled once from cactbot via [`scripts/compile_cactbot_ir.py`](scripts/compile_cactbot_ir.py). On boot, AetherGlass reads only `ir/index.json` (**43 KB**); individual zone files (`ir/zones/<zoneId>.json`) are lazy-loaded in `< 2 ms` only when you zone into a duty.
+- **Full Coverage (`395/425` Zones 100% Native + Embedded JS):** Static triggers (`2,554`) run with zero JS overhead; stateful mechanics (`5,914`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) only when the exact ability/effect/headmarker ID matches.
+- **100% Backward-Compatible Proxy Endpoints:** Even if you run a custom third-party overlay alongside AetherGlass, the local proxy exposes `/ws` (filtered), `/ws/raw` (unfiltered), `/MiniParse` (Kagerou), `/hud` (native HUD events), `/stats` (live telemetry), and `/cactbot/*` (optional offline static hosting).
+
+---
+
+## 🍎 macOS Installation (`XIV on Mac` + `IINACT`)
+
+### Option A: Direct Installer (`.dmg`, Recommended)
+1. Download **`AetherGlass-macOS-arm64.dmg`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
+2. Open the `.dmg` and drag **AetherGlass** into **Applications**. *(Includes bundled arm64 Rust `aether-proxy` + 425+ pre-compiled FFXIV zones + custom Dawntrail triggers.)*
+3. On first launch, if macOS Gatekeeper prompts for an unsigned open-source app, right-click **AetherGlass.app → Open** (or run `xattr -dr com.apple.quarantine /Applications/AetherGlass.app`).
+
+### Option B: Build From Source
+Requires macOS 13+ with Xcode Command Line Tools (`xcode-select --install`) and Rust (`rustup`):
+```bash
+git clone https://github.com/esperie-enterprise/aether-glass.git
+cd aether-glass
+
+# Build Rust aether-proxy + Swift AetherGlass.app + split IR and install to /Applications
+make all && make install
+
+# Or build a drag-to-Applications .dmg installer
+make dmg
+```
+
+### Bundled Custom Dawntrail Triggers (`cactbot-user/raidboss/`)
+AetherGlass ships with our custom Dawntrail 7.x dungeon, trial, and alliance raid trigger & timeline definitions right inside [`cactbot-user/raidboss/`](cactbot-user/raidboss/) (*the Clyteum*, *Tender Valley*, *San d'Oria: The Second Walk*, *The Merchant's Tale*, *Arkveld / Extreme*, *Necron*, *Zelenia*, *R7N*). They are compiled automatically into every release alongside upstream cactbot—and any personal files in your IINACT `cactbot_user/raidboss/` folder take highest precedence.
+
+### Launch & Reclaim ~1.2 GB of RAM
+1. Verify **IINACT** has OverlayPlugin WSServer running on `127.0.0.1:10501` (IINACT's default).
+2. Open **`/Applications/AetherGlass.app`** — click the **crystal icon** in the macOS menu bar.
+3. In the Control Panel, select **`Native Only (Zero WebKit)`** (or **`Hybrid`** for automatic WKWebView fallback) and enable **`Native DPS Meter`**.
+4. Press **`⌃⌥⌘L`** (or click **Unlock Overlays**) to drag & resize the Raidboss HUD and DPS Meter, then press **`⌃⌥⌘L`** again to lock click-through.
+5. Click **`Replay Test Fight`** to preview live callouts, timeline bars, PCM chimes, and macOS TTS without even queuing into a duty!
+6. *(Recommended)* In FFXIV, run `/xlplugins` and **disable Browsingway** (and close Bunny HUD) to immediately reclaim ~800 MB – 1.5 GB of RAM.
+
+---
+
+## 🪟 Windows Installation (`ACT` + `OverlayPlugin WSServer`)
+
+> **Zero WebView2, zero CEF, zero Electron, zero .NET Runtime required.** Just a single native Win32 x64 `AetherGlass.exe` alongside the pre-compiled `ir\` folder.
+
+### Option A: Direct Download (`.zip`, Recommended)
+1. Download **`AetherGlass-Windows-x64.zip`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
+2. Extract to any folder (e.g., `C:\AetherGlass\`) keeping `AetherGlass.exe` and the `ir\` folder together. *(Already includes all 425+ compiled zones + bundled `cactbot-user/` Dawntrail triggers.)*
+
+### Option B: Build From Source on Windows
+Requires [Rust (`rustup`)](https://rustup.rs/) with the default `x86_64-pc-windows-msvc` toolchain:
+```powershell
+git clone https://github.com/esperie-enterprise/aether-glass.git
+cd aether-glass
+cargo build --release --manifest-path windows\Cargo.toml
+# Output: windows\target\release\AetherGlass.exe
+```
+
+### Configure ACT + Launch
+1. In **FFXIV**, set Display Mode to **Borderless Windowed** *(required so topmost Win32 layered overlays float over DirectX 11 without GPU hooks)*.
+2. Open **ACT** → **Plugins** → **OverlayPlugin.dll** → **WSServer** tab:
+   - **IP Address:** `127.0.0.1`
+   - **Port:** `10501`
+   - Click **Start** and check **Start automatically**.
+3. Run **`AetherGlass.exe`** — it starts silently in the **Windows System Tray** (`AetherGlass — Native FFXIV Overlays`).
+4. Press **`Ctrl+Alt+L`** anywhere to **Unlock** the Raidboss HUD & DPS Meter, drag/resize them over your game window, and press **`Ctrl+Alt+L`** again to lock click-through.
+5. Right-click the System Tray icon for live ACT connection/drop stats, **Replay Test Fight**, **Reset DPS**, **TTS & Chimes** toggles, **DH%/HPS** mode, **Hide Out of Combat**, and **Auto-Hide When FFXIV Inactive**.
+6. *(Recommended)* Hide or disable your old ACT OverlayPlugin CEF browser overlays to reclaim ~500 MB – 1.2 GB of RAM.
+
+See [`windows/README.md`](windows/README.md) for full Windows details.
+
+---
+
+## ⚙️ Configuration
+
+<details>
+<summary><b>macOS Configuration (<code>~/.config/aether-glass/config.json</code>)</b></summary>
+
+```json
+{
+  "upstreamWS": "ws://127.0.0.1:10501/ws",
+  "proxyPort": 10502,
+  "raidbossMode": "native",
+  "nativeDPSEnabled": true,
+  "nativeDPSHideOutOfCombat": true,
+  "nativeDPSShowHPS": false,
+  "nativeTTSEnabled": true,
+  "nativeChimesEnabled": true,
+  "autoHideWhenInactive": true,
+  "launchAtLogin": false,
+  "staticCactbotDir": null
+}
+```
+Changes to `config.json` hot-reload automatically.
+
+</details>
+
+<details>
+<summary><b>Windows Configuration (<code>%APPDATA%\AetherGlass\config.json</code>)</b></summary>
+
+```json
+{
+  "upstreamWS": "ws://127.0.0.1:10501/ws",
+  "proxyPort": 10502,
+  "autoHideWhenInactive": true,
+  "nativeTTS": true,
+  "ttsRate": 1,
+  "ttsVolume": 100,
+  "nativeChimes": true,
+  "hudEnabled": true,
+  "hudX": 700,
+  "hudY": 120,
+  "hudWidth": 520,
+  "hudHeight": 340,
+  "hudOpacity": 0.96,
+  "dpsEnabled": true,
+  "dpsAutoHideOutOfCombat": false,
+  "dpsShowHPS": false,
+  "dpsX": 40,
+  "dpsY": 620,
+  "dpsWidth": 380,
+  "dpsHeight": 240,
+  "dpsOpacity": 0.94
+}
+```
+
+</details>
+
+---
+
+## 📚 Authoritative Specifications & Development
+
+Every architecture decision, wire protocol invariant, filter rule, and platform contract is documented in [`specs/`](specs/README.md):
+
+| Spec | Scope | Status |
+| :--- | :--- | :--- |
+| [01-architecture.md](specs/01-architecture.md) | Topology, process supervision, memory/latency budgets | Implemented |
+| [02-wire-protocol-and-filter.md](specs/02-wire-protocol-and-filter.md) | OverlayPlugin WS protocol, `O(1)` filter rules, real-log benchmarks | Implemented |
+| [03-macos-overlay-host.md](specs/03-macos-overlay-host.md) | macOS AppKit host, Control Panel, `AVSpeech` TTS, `⌃⌥⌘L` hotkey | Implemented |
+| [04-build-test-and-ops.md](specs/04-build-test-and-ops.md) | Build guardrails, `Makefile` targets, Swift 6 rules, verification matrix | Implemented |
+| [05-roadmap-phase2-and-beyond.md](specs/05-roadmap-phase2-and-beyond.md) | Milestone roadmap & explicit project boundaries | Implemented |
+| [06-phase3-engine-and-hud.md](specs/06-phase3-engine-and-hud.md) | Split IR schema, `aether-engine`, Native CoreAnimation HUD & Replay | Implemented |
+| [07-windows-host.md](specs/07-windows-host.md) | Pure-Rust Win32 x64 host (`AetherGlass.exe`), SAPI 5, PCM chimes & CI | Implemented |
+
+### Running Tests
+```bash
+# Run Rust proxy + O(1) filter + DPS + boa_engine cactbot trigger integration tests
+cargo test --manifest-path proxy/Cargo.toml --features js
+
+# Cross-check Windows Win32 host (from macOS/Linux with x86_64-pc-windows-gnu)
+cargo check --manifest-path windows/Cargo.toml --target x86_64-pc-windows-gnu
+
+# Verify macOS native app build
+make app
+```
+
+---
+
+<div align="center">
+  <sub>Built with Rust, Swift, and Win32 for zero-compromise FFXIV raiding. Integrates strictly via sanctioned OverlayPlugin / IINACT WebSocket interfaces.</sub>
+</div>

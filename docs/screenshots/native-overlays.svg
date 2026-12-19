@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-label="AetherGlass Native Raidboss HUD and Native DPS Meter Showcase">
+  <defs>
+    <linearGradient id="arenaBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D18"/>
+      <stop offset="50%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0B1120"/>
+    </linearGradient>
+    <radialGradient id="arenaGlow" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <!-- Subtle dark arena backdrop -->
+  <rect x="0" y="0" width="1200" height="500" rx="18" fill="url(#arenaBg)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1200" height="500" rx="18" fill="url(#arenaGlow)"/>
+  <!-- Decorative subtle arena floor ring -->
+  <ellipse cx="600" cy="430" rx="480" ry="120" fill="none" stroke="#38BDF8" stroke-opacity="0.08" stroke-width="2" stroke-dasharray="10 8"/>
+  <ellipse cx="600" cy="430" rx="310" ry="74" fill="none" stroke="#818CF8" stroke-opacity="0.08" stroke-width="1.5"/>
+
+  <!-- Section header -->
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" letter-spacing="1.2" fill="#38BDF8">NATIVE ZERO-WEBKIT / WIN32 PER-PIXEL-ALPHA OVERLAYS</text>
+  <text x="1164" y="42" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#64748B">macOS CoreAnimation · Windows Win32 UpdateLayeredWindow</text>
+
+  <!-- ==================== LEFT: NATIVE RAIDBOSS HUD ==================== -->
+  <g transform="translate(36, 68)" filter="url(#shadow)">
+    <!-- Subtle glass frame -->
+    <rect x="0" y="0" width="600" height="396" rx="14" fill="#0B1120" fill-opacity="0.62" stroke="#38BDF8" stroke-opacity="0.28" stroke-width="1"/>
+    <!-- Zone pill -->
+    <rect x="18" y="14" width="236" height="24" rx="12" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1"/>
+    <circle cx="32" cy="26" r="4" fill="#34D399"/>
+    <text x="44" y="30" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#E2E8F0">the Clyteum  [native + JS]</text>
+    <text x="582" y="30" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">01:42 · SAPI/AVSpeech + Chimes</text>
+
+    <!-- ALARM Banner -->
+    <rect x="44" y="54" width="512" height="48" rx="10" fill="#A6141A" fill-opacity="0.93" stroke="#FF6161" stroke-width="1.6"/>
+    <text x="300" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="23" font-weight="800" fill="#FFFFFF">Look Away!</text>
+
+    <!-- ALERT Banner -->
+    <rect x="74" y="112" width="452" height="42" rx="10" fill="#AD570A" fill-opacity="0.91" stroke="#FFC740" stroke-width="1.5"/>
+    <text x="300" y="139" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" font-weight="700" fill="#FFFFFF">Petrifying Beam — Safe Northeast</text>
+
+    <!-- INFO Banner -->
+    <rect x="124" y="164" width="352" height="36" rx="10" fill="#0F5C7A" fill-opacity="0.89" stroke="#66DBFF" stroke-width="1.4"/>
+    <text x="300" y="187" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#FFFFFF">Stack on Party · Mitigation</text>
+
+    <!-- TIMELINE BARS (matching NativeHUDWindow.swift exact colors) -->
+    <g transform="translate(24, 222)">
+      <!-- Bar 1: <=3s Red-Orange -->
+      <rect x="0" y="0" width="552" height="27" rx="5" fill="#121A29" fill-opacity="0.86" stroke="#4073A6" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="1" y="1" width="464" height="25" rx="4" fill="#D94729" fill-opacity="0.85"/>
+      <text x="12" y="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">Eyes on Me</text>
+      <text x="540" y="18" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#CCF0FF">2.4s</text>
+
+      <!-- Bar 2: <=7s Amber -->
+      <rect x="0" y="34" width="552" height="27" rx="5" fill="#121A29" fill-opacity="0.86" stroke="#4073A6" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="1" y="35" width="328" height="25" rx="4" fill="#D18F1F" fill-opacity="0.82"/>
+      <text x="12" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">Petrifying Beam</text>
+      <text x="540" y="52" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#CCF0FF">6.1s</text>
+
+      <!-- Bar 3: >7s Cyan-Blue -->
+      <rect x="0" y="68" width="552" height="27" rx="5" fill="#121A29" fill-opacity="0.86" stroke="#4073A6" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="1" y="69" width="188" height="25" rx="4" fill="#2985C7" fill-opacity="0.78"/>
+      <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">Shatter (Tankbuster)</text>
+      <text x="540" y="86" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#CCF0FF">9.9s</text>
+
+      <!-- Bar 4: >7s Cyan-Blue -->
+      <rect x="0" y="102" width="552" height="27" rx="5" fill="#121A29" fill-opacity="0.86" stroke="#4073A6" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="1" y="103" width="106" height="25" rx="4" fill="#2985C7" fill-opacity="0.75"/>
+      <text x="12" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">Ruptured Earth (AOE)</text>
+      <text x="540" y="120" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#CCF0FF">12.1s</text>
+
+      <!-- Bar 5 -->
+      <rect x="0" y="136" width="552" height="27" rx="5" fill="#121A29" fill-opacity="0.86" stroke="#4073A6" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="1" y="137" width="44" height="25" rx="4" fill="#2985C7" fill-opacity="0.72"/>
+      <text x="12" y="154" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">Enrage Sync Check</text>
+      <text x="540" y="154" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#CCF0FF">13.8s</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: NATIVE DPS METER ==================== -->
+  <g transform="translate(664, 68)" filter="url(#shadow)">
+    <rect x="0" y="0" width="500" height="396" rx="14" fill="#0D121C" fill-opacity="0.90" stroke="#38BDF8" stroke-opacity="0.30" stroke-width="1"/>
+
+    <!-- Header bar -->
+    <text x="18" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#F8FAFC">AAC Cruiserweight M4 (Savage)</text>
+    <text x="482" y="30" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#38BDF8">04:32 · 204.6k RDPS</text>
+    <line x1="16" y1="44" x2="484" y2="44" stroke="#334155" stroke-width="1"/>
+
+    <!-- 8 Job-colored Combatant Rows (exact NativeDPSWindow.swift palette) -->
+    <g transform="translate(16, 56)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+      <!-- 1. PCT (Caster Violet) -->
+      <rect x="0" y="0" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="1" width="466" height="32" rx="4" fill="#8A3DC7" fill-opacity="0.78"/>
+      <text x="10" y="22" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">PCT</text>
+      <text x="52" y="22" font-size="13" font-weight="600" fill="#FFFFFF">YOU</text>
+      <text x="458" y="22" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">34.8k  17.0%  CR 34%</text>
+
+      <!-- 2. VPR (Melee Red) -->
+      <rect x="0" y="40" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="41" width="445" height="32" rx="4" fill="#C23338" fill-opacity="0.78"/>
+      <text x="10" y="62" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">VPR</text>
+      <text x="52" y="62" font-size="13" font-weight="600" fill="#FFFFFF">Kestrel Veyne</text>
+      <text x="458" y="62" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">33.2k  16.2%  CR 31%</text>
+
+      <!-- 3. SAM (Melee Red) -->
+      <rect x="0" y="80" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="81" width="420" height="32" rx="4" fill="#C23338" fill-opacity="0.78"/>
+      <text x="10" y="102" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">SAM</text>
+      <text x="52" y="102" font-size="13" font-weight="600" fill="#FFFFFF">Sora Takahashi</text>
+      <text x="458" y="102" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">31.4k  15.3%  CR 29%</text>
+
+      <!-- 4. DNC (Ranged Amber) -->
+      <rect x="0" y="120" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="121" width="372" height="32" rx="4" fill="#CC7524" fill-opacity="0.78"/>
+      <text x="10" y="142" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">DNC</text>
+      <text x="52" y="142" font-size="13" font-weight="600" fill="#FFFFFF">Lyra Solis</text>
+      <text x="458" y="142" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">27.8k  13.6%  CR 28%</text>
+
+      <!-- 5. GNB (Tank Blue) -->
+      <rect x="0" y="160" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="161" width="318" height="32" rx="4" fill="#296BC7" fill-opacity="0.78"/>
+      <text x="10" y="182" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">GNB</text>
+      <text x="52" y="182" font-size="13" font-weight="600" fill="#FFFFFF">Rowan Thorne</text>
+      <text x="458" y="182" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">23.7k  11.6%  CR 26%</text>
+
+      <!-- 6. WAR (Tank Blue) -->
+      <rect x="0" y="200" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="201" width="302" height="32" rx="4" fill="#296BC7" fill-opacity="0.78"/>
+      <text x="10" y="222" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">WAR</text>
+      <text x="52" y="222" font-size="13" font-weight="600" fill="#FFFFFF">Bram Ironbark</text>
+      <text x="458" y="222" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">22.5k  11.0%  CR 38%</text>
+
+      <!-- 7. SGE (Healer Green) -->
+      <rect x="0" y="240" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="241" width="222" height="32" rx="4" fill="#299E5C" fill-opacity="0.78"/>
+      <text x="10" y="262" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">SGE</text>
+      <text x="52" y="262" font-size="13" font-weight="600" fill="#FFFFFF">Nadia Valen</text>
+      <text x="458" y="262" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">16.6k   8.1%  CR 24%</text>
+
+      <!-- 8. AST (Healer Green) -->
+      <rect x="0" y="280" width="468" height="34" rx="5" fill="#121721" fill-opacity="0.88"/>
+      <rect x="1" y="281" width="196" height="32" rx="4" fill="#299E5C" fill-opacity="0.78"/>
+      <text x="10" y="302" font-family="ui-monospace, monospace" font-size="12" font-weight="800" fill="#F8FAFC">AST</text>
+      <text x="52" y="302" font-size="13" font-weight="600" fill="#FFFFFF">Celeste Noctis</text>
+      <text x="458" y="302" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">14.6k   7.1%  CR 22%</text>
+    </g>
+  </g>
+</svg>

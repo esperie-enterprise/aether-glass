@@ -1,0 +1,110 @@
+### Arcadion (R7N): AAC Cruiserweight M3
+# ZoneId: 1260
+
+# -ii A516 A517 A893
+# -it "Brute Abombinator"
+
+hideall "--Reset--"
+hideall "--sync--"
+
+0.0 "--Reset--" ActorControl { command: "4000000F" } window 0,100000 jump 0
+
+0.0 "--sync--" InCombat { inGameCombat: "1" } window 0,1
+5.3 "--sync--" StartsUsing { id: "A518", source: "Brute Abombinator" }
+10.0 "Brutal Impact" Ability { id: "A518", source: "Brute Abombinator" }
+18.3 "Stoneringer" Ability { id: ["A51A", "A51B"], source: "Brute Abombinator" }
+28.2 "--sync--" Ability { id: ["A51C", "A51D"], source: "Brute Abombinator" }
+29.2 "Brutish Swing" Ability { id: ["A51E", "A51F"], source: "Brute Abombinator" }
+30.2 "Brutal Smash" Ability { id: ["A520", "A521"], source: "Brute Abombinator" }
+38.3 "Spore Sac" Ability { id: "A529", source: "Brute Abombinator" }
+43.4 "--sync--" Ability { id: "A52A", source: "Brute Abombinator" }
+49.5 "Pollen" Ability { id: "A52B", source: "Brute Abombinator" }
+50.4 "--sync--" Ability { id: "A524", source: "Brute Abombinator" }
+52.7 "Pulp Smash" Ability { id: "A526", source: "Brute Abombinator" }
+55.7 "It Came from the Dirt" Ability { id: "A527", source: "Brute Abombinator" }
+70.6 "Crossing Crosswinds" Ability { id: "A90C", source: "Blooming Abomination" }
+80.0 "Quarry Swamp" Ability { id: "A52D", source: "Brute Abombinator" }
+92.0 "Explosion" Ability { id: "A52E", source: "Brute Abombinator" }
+97.0 "Stoneringer" Ability { id: ["A51A", "A51B"], source: "Brute Abombinator" }
+106.9 "--sync--" Ability { id: ["A51C", "A51D"], source: "Brute Abombinator" }
+107.9 "Brutish Swing" Ability { id: ["A51E", "A51F"], source: "Brute Abombinator" }
+108.9 "Brutal Smash" Ability { id: ["A520", "A521"], source: "Brute Abombinator" }
+124.2 "Neo Bombarian Special" Ability { id: "A52F", source: "Brute Abombinator" }
+124.2 "--untargetable--"
+134.6 "Grappling Ivy" Ability { id: "A530", source: "Brute Abombinator" }
+139.6 "--targetable--"
+
+# Phase 2
+146.7 "Stoneringer" Ability { id: ["A532", "A533"], source: "Brute Abombinator" }
+155.6 "--sync--" Ability { id: "A534", source: "Brute Abombinator" }
+156.6 "Brutish Swing" Ability { id: ["A535", "A53F"], source: "Brute Abombinator" }
+162.7 "Stoneringer" Ability { id: ["A532", "A533"], source: "Brute Abombinator" }
+172.6 "--sync--" Ability { id: ["A539", "A53D"], source: "Brute Abombinator" }
+176.7 "Brutish Swing" Ability { id: ["A535", "A53F"], source: "Brute Abombinator" }
+181.3 "--sync--" Ability { id: "A546", source: "Brute Abombinator" }
+182.6 "Glower Power" Ability { id: "A94B", source: "Brute Abombinator" }
+189.7 "--sync--" Ability { id: "A542", source: "Brute Abombinator" }
+190.7 "Abominable Blink" Ability { id: "A892", source: "Brute Abombinator" }
+198.8 "Revenge of the Vines" Ability { id: "A543", source: "Brute Abombinator" }
+205.9 "Stoneringer" Ability { id: ["A532", "A533"], source: "Brute Abombinator" }
+216.8 "Sporesplosion" Ability { id: "A544", source: "Brute Abombinator" }
+225.3 "--sync--" Ability { id: ["A539", "A53D"], source: "Brute Abombinator" }
+229.4 "Brutish Swing" Ability { id: ["A535", "A53F"], source: "Brute Abombinator" }
+234.0 "--sync--" Ability { id: "A546", source: "Brute Abombinator" }
+235.3 "Glower Power" Ability { id: "A94B", source: "Brute Abombinator" }
+248.2 "Powerslam" Ability { id: "A548", source: "Brute Abombinator" }
+248.2 "--untargetable--"
+263.6 "--targetable--"
+
+# Phase 3
+269.6 "Stoneringer 2: Stoneringers" Ability { id: ["A54A", "A54B"], source: "Brute Abombinator" }
+278.5 "Spore Sac" Ability { id: "A529", source: "Brute Abombinator" }
+283.6 "--sync--" Ability { id: "A52A", source: "Brute Abombinator" }
+286.0 "--sync--" Ability { id: "A54C", source: "Brute Abombinator" }
+289.8 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+290.9 "Revenge of the Vines" Ability { id: "A638", source: "Brute Abombinator" }
+297.9 "--sync--" Ability { id: ["A551", "A553"], source: "Brute Abombinator" }
+298.3 "Lashing Lariat" Ability { id: ["A552", "A554"], source: "Brute Abombinator" }
+303.0 "--sync--" Ability { id: ["A555", "A556"], source: "Brute Abombinator" }
+306.8 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+311.8 "--sync--" Ability { id: "A557", source: "Brute Abombinator" }
+312.8 "Slaminator" Ability { id: "A558", source: "Brute Abombinator" }
+322.9 "Quarry Swamp" Ability { id: "A52D", source: "Brute Abombinator" }
+333.0 "Brutal Impact" Ability { id: "A518", source: "Brute Abombinator" }
+346.3 "Stoneringer" Ability { id: ["A51A", "A51B"], source: "Brute Abombinator" }
+356.2 "--sync--" Ability { id: ["A51C", "A51D"], source: "Brute Abombinator" }
+357.2 "Brutish Swing" Ability { id: ["A51E", "A51F"], source: "Brute Abombinator" }
+358.2 "Brutal Smash" Ability { id: ["A520", "A521"], source: "Brute Abombinator" }
+363.2 "--sync--" Ability { id: "A524", source: "Brute Abombinator" }
+365.5 "Pulp Smash" Ability { id: "A526", source: "Brute Abombinator" }
+368.5 "It Came from the Dirt" Ability { id: "A527", source: "Brute Abombinator" }
+374.8 "Stoneringer 2: Stoneringers" Ability { id: ["A54A", "A54B"], source: "Brute Abombinator" }
+386.0 "--sync--" Ability { id: "A54C", source: "Brute Abombinator" }
+389.8 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+394.7 "--sync--" Ability { id: "A546", source: "Brute Abombinator" }
+395.9 "Glower Power" Ability { id: "A94B", source: "Brute Abombinator" }
+401.7 "--sync--" Ability { id: ["A551", "A553"], source: "Brute Abombinator" }
+402.1 "Lashing Lariat" Ability { id: ["A552", "A554"], source: "Brute Abombinator" }
+406.8 "--sync--" Ability { id: ["A555", "A556"], source: "Brute Abombinator" }
+410.6 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+411.7 "Revenge of the Vines" Ability { id: "A638", source: "Brute Abombinator" }
+417.7 "--sync--" Ability { id: "A557", source: "Brute Abombinator" }
+418.7 "Slaminator" Ability { id: "A558", source: "Brute Abombinator" }
+430.8 "Brutal Impact" Ability { id: "A518", source: "Brute Abombinator" }
+441.0 "Stoneringer" Ability { id: ["A51A", "A51B"], source: "Brute Abombinator" }
+450.9 "--sync--" Ability { id: ["A51C", "A51D"], source: "Brute Abombinator" }
+451.9 "Brutish Swing" Ability { id: ["A51E", "A51F"], source: "Brute Abombinator" }
+452.9 "Brutal Smash" Ability { id: ["A520", "A521"], source: "Brute Abombinator" }
+465.0 "Stoneringer 2: Stoneringers" Ability { id: ["A54A", "A54B"], source: "Brute Abombinator" }
+473.9 "Spore Sac" Ability { id: "A529", source: "Brute Abombinator" }
+479.0 "--sync--" Ability { id: "A52A", source: "Brute Abombinator" }
+481.4 "--sync--" Ability { id: "A54C", source: "Brute Abombinator" }
+485.2 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+486.3 "Revenge of the Vines" Ability { id: "A638", source: "Brute Abombinator" }
+490.2 "Pollen" Ability { id: "A52B", source: "Brute Abombinator" }
+493.4 "--sync--" Ability { id: ["A551", "A553"], source: "Brute Abombinator" }
+493.8 "Lashing Lariat" Ability { id: ["A552", "A554"], source: "Brute Abombinator" }
+498.5 "--sync--" Ability { id: ["A555", "A556"], source: "Brute Abombinator" }
+502.3 "Brutish Swing" Ability { id: ["A54D", "A54F"], source: "Brute Abombinator" }
+507.3 "--sync--" Ability { id: "A557", source: "Brute Abombinator" }
+508.3 "Slaminator" Ability { id: "A558", source: "Brute Abombinator" }

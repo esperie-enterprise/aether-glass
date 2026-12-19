@@ -1,0 +1,158 @@
+name: Build & Release Installers (macOS + Windows)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macOS arm64 (.dmg)
+    runs-on: macos-15
+    steps:
+      - name: Checkout aether-glass
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            proxy -> target
+
+      - name: Run Rust core tests (default + boa JS)
+        run: |
+          cargo test --manifest-path proxy/Cargo.toml
+          cargo test --manifest-path proxy/Cargo.toml --features js
+
+      - name: Build release aether-proxy (arm64)
+        run: cargo build --release --manifest-path proxy/Cargo.toml
+
+      - name: Compile 425+ zone split IR (upstream cactbot + bundled cactbot-user)
+        run: |
+          git clone --depth 1 https://github.com/OverlayPlugin/cactbot.git cactbot_upstream
+          python3 scripts/compile_cactbot_ir.py \
+            --cactbot-dir cactbot_upstream \
+            --bundled-user-dir cactbot-user/raidboss \
+            --user-dir /nonexistent \
+            --split-dir resources/ir
+
+      - name: Build AetherGlass.app and drag-to-Applications DMG
+        run: |
+          make dmg
+          codesign --verify --deep --strict build/AetherGlass.app
+          ls -lh build/AetherGlass-macOS-arm64.dmg
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherGlass-macOS-arm64
+          path: build/AetherGlass-macOS-arm64.dmg
+
+  build-windows:
+    name: Windows x64 (.zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout aether-glass
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            proxy -> target
+            windows -> target
+
+      - name: Run shared core & JS engine unit tests
+        run: cargo test --manifest-path proxy/Cargo.toml --features js
+
+      - name: Build release AetherGlass.exe (x86_64-pc-windows-msvc)
+        run: cargo build --release --manifest-path windows/Cargo.toml
+
+      - name: Compile 425+ zone split IR (upstream cactbot + bundled cactbot-user)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/OverlayPlugin/cactbot.git cactbot_upstream
+          python scripts/compile_cactbot_ir.py `
+            --cactbot-dir cactbot_upstream `
+            --bundled-user-dir cactbot-user/raidboss `
+            --user-dir _nonexistent `
+            --split-dir dist/ir
+
+      - name: Package portable AetherGlass-Windows-x64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item windows/target/release/AetherGlass.exe dist/AetherGlass.exe
+          Copy-Item windows/README.md dist/WINDOWS_SETUP.md
+          Copy-Item -Recurse cactbot-user dist/cactbot-user
+          Compress-Archive -Path dist/* -DestinationPath AetherGlass-Windows-x64.zip -Force
+          Get-Item AetherGlass-Windows-x64.zip | Format-Table Name, Length
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherGlass-Windows-x64
+          path: AetherGlass-Windows-x64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AetherGlass-macOS-arm64
+          path: release-assets
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AetherGlass-Windows-x64
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum AetherGlass-macOS-arm64.dmg AetherGlass-Windows-x64.zip > SHA256SUMS.txt
+
+      - name: Create GitHub Release with direct installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          gh release create "$TAG" \
+            release-assets/AetherGlass-macOS-arm64.dmg \
+            release-assets/AetherGlass-Windows-x64.zip \
+            release-assets/SHA256SUMS.txt \
+            --title "AetherGlass $TAG" \
+            --notes "## AetherGlass $TAG — Native Zero-CEF FFXIV Overlays
+
+          ### Direct Installers
+          - **macOS (Apple Silicon):** Download \`AetherGlass-macOS-arm64.dmg\`, open it, and drag **AetherGlass** into **Applications**.
+          - **Windows (x64):** Download \`AetherGlass-Windows-x64.zip\`, extract to a folder (e.g., \`C:\\AetherGlass\\\`), enable ACT OverlayPlugin WSServer on port \`10501\`, and run \`AetherGlass.exe\`.
+
+          ### Highlights
+          - **macOS & Windows Zero-CEF Native Overlays** — Raidboss HUD + Native Job-Colored DPS Meter + Native OS TTS + Synthesized PCM Chimes
+          - **Zero-Regex O(1) Rust Pre-Filter Proxy** — Drops up to **94.7%** of combat log noise while preserving **100.0%** of boss mechanics
+          - **425+ Pre-Compiled FFXIV Zones (ARR → Dawntrail 7.x)** — Includes bundled custom Dawntrail dungeon/trial/alliance raid triggers from \`cactbot-user/raidboss/\`
+          - **Custom Crystal Aetheryte Icon** — macOS \`.icns\` + menu bar crystal + Windows \`.ico\` + System Tray icon
+
+          Verify downloads with \`SHA256SUMS.txt\`." || \
+          gh release upload "$TAG" \
+            release-assets/AetherGlass-macOS-arm64.dmg \
+            release-assets/AetherGlass-Windows-x64.zip \
+            release-assets/SHA256SUMS.txt \
+            --clobber

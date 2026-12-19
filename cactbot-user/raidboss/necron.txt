@@ -1,0 +1,90 @@
+### THE AGELESS NECROPOLIS
+# ZoneId: 1295
+
+# -ii AE46
+# -it "Necron"
+
+hideall "--Reset--"
+hideall "--sync--"
+
+0.0 "--Reset--" ActorControl { command: "4000000F" } window 0,100000 jump 0
+
+0.0 "--sync--" InCombat { inGameCombat: "1" } window 0,1
+7.3 "--sync--" StartsUsing { id: "ADE9", source: "Necron" }
+12.0 "Fear of Death" Ability { id: "ADE9", source: "Necron" }
+15.0 "--sync--" Ability { id: "ADEA", source: "Necron" }
+20.8 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+34.2 "Cold Grip" Ability { id: ["ADEC", "ADED"], source: "Necron" }
+35.2 "--sync--" Ability { id: "AE43", source: "Necron" }
+36.9 "Existential Dread" Ability { id: "ADEE", source: "Necron" }
+45.5 "Cold Grip" Ability { id: ["ADEC", "ADED"], source: "Necron" }
+46.5 "--sync--" Ability { id: "AE43", source: "Necron" }
+48.2 "Existential Dread" Ability { id: "ADEE", source: "Necron" }
+56.9 "Memento Mori" Ability { id: "ADF4", source: "Necron" }
+63.1 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+74.1 "--sync--" Ability { id: "AE02", source: "Necron" }
+75.2 "Blue Shockwave" Ability { id: "AE03", source: "Necron" }
+86.2 "Soul Reaping" Ability { id: "ADEF", source: "Necron" }
+94.3 "--sync--" Ability { id: "ADF0", source: "Necron" }
+95.5 "Aetherblight" Ability { id: ["B07D", "B07E"], source: "Necron" }
+104.4 "Soul Reaping" Ability { id: "ADEF", source: "Necron" }
+112.5 "Memento Mori" Ability { id: "ADF4", source: "Necron" }
+118.7 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+126.7 "--sync--" Ability { id: "ADF0", source: "Necron" }
+127.9 "Aetherblight" Ability { id: ["B07D", "B07E"], source: "Necron" }
+138.8 "Grand Cross" Ability { id: "ADF5", source: "Necron" }
+146.9 "Grand Cross (Spread)" Ability { id: "ADF8", source: "Necron" }
+156.9 "Grand Cross (Spread)" Ability { id: "ADF8", source: "Necron" }
+173.7 "Grand Cross (Towers)" Ability { id: "ADF7", source: "Azure Aether" }
+183.8 "--sync--" Ability { id: "ADFA", source: "Necron" }
+186.5 "Neutron Ring" Ability { id: "ADFB", source: "Necron" }
+197.2 "Fear of Death" Ability { id: "ADFC", source: "Necron" }
+199.2 "--untargetable--"
+205.3 "Fear of Death" Ability { id: "ADFC", source: "Necron" }
+213.3 "Fear of Death" Ability { id: "ADFC", source: "Necron" }
+230.6 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+235.6 "--targetable--"
+245.6 "Darkness of Eternity" Ability { id: "ADFD", source: "Necron" } window 30,30
+251.9 "--untargetable--"
+251.9 "Darkness of Eternity" Ability { id: "ADFE", source: "Necron" }
+255.6 "Inevitability" Ability { id: "AE00", source: "Necron" }
+
+310.4 "Specter of Death" Ability { id: "AE3D", source: "Necron" } window 60,30
+316.8 "--sync--" Ability { id: "AE01", source: "Looming Specter" }
+317.6 "Invitation" Ability { id: "AF11", source: "Looming Specter" }
+323.6 "Cold Grip" Ability { id: ["ADEC", "ADED"], source: "Necron" }
+324.6 "--sync--" Ability { id: "AE43", source: "Necron" }
+326.3 "Existential Dread" Ability { id: "ADEE", source: "Necron" }
+
+347.9 label "necron-loop"
+347.9 "Relentless Reaping" Ability { id: "ADF3", source: "Necron" }
+354.0 "Crop Rotation" Ability { id: "AE41", source: "Necron" }
+367.1 "Seasons of Blight" Ability { id: "B06E", source: "Necron" }
+368.3 "Aetherblight 1" Ability { id: ["B07D", "B07E"], source: "Necron" }
+371.1 "Aetherblight 2" Ability { id: ["B07D", "B07E"], source: "Necron" }
+373.9 "Aetherblight 3" Ability { id: ["B07D", "B07E"], source: "Necron" }
+376.7 "Aetherblight 4" Ability { id: ["B07D", "B07E"], source: "Necron" }
+387.6 "Mass Macabre" Ability { id: "AE04", source: "Necron" }
+394.7 "Fear of Death" Ability { id: "ADE9", source: "Necron" }
+397.7 "--sync--" Ability { id: "ADEA", source: "Necron" }
+403.5 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+408.8 "Cold Grip" Ability { id: ["ADEC", "ADED"], source: "Necron" }
+409.8 "--sync--" Ability { id: "AE43", source: "Necron" }
+411.5 "Existential Dread" Ability { id: "ADEE", source: "Necron" }
+422.2 "Soul Reaping" Ability { id: "ADEF", source: "Necron" }
+430.3 "Memento Mori" Ability { id: "ADF4", source: "Necron" }
+436.5 "Choking Grasp" Ability { id: "ADEB", source: "Icy Hands" }
+438.5 "Specter of Death" Ability { id: "AE3D", source: "Necron" }
+444.9 "--sync--" Ability { id: "AE01", source: "Looming Specter" }
+445.7 "Invitation" Ability { id: "AF11", source: "Looming Specter" }
+447.7 "--sync--" Ability { id: "AE02", source: "Necron" }
+448.8 "Blue Shockwave" Ability { id: "AE03", source: "Necron" }
+454.8 "--sync--" Ability { id: "ADF0", source: "Necron" }
+456.0 "Aetherblight" Ability { id: ["B07D", "B07E"], source: "Necron" }
+468.9 "Grand Cross" Ability { id: "ADF5", source: "Necron" }
+477.0 "Grand Cross (Spread)" Ability { id: "ADF8", source: "Necron" }
+487.2 "Grand Cross (Spread)" Ability { id: "ADF8", source: "Necron" }
+504.0 "Grand Cross (Towers)" Ability { id: "ADF7", source: "Azure Aether" }
+514.1 "--sync--" Ability { id: "ADFA", source: "Necron" }
+516.8 "Neutron Ring" Ability { id: "ADFB", source: ["Necron", "Azure Aether"] }
+542.4 "Relentless Reaping" Ability { id: "ADF3", source: "Necron" } window 30,30 forcejump "necron-loop"

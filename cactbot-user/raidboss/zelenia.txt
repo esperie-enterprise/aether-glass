@@ -1,0 +1,91 @@
+### RECOLLECTION
+# ZoneId: 1270
+
+# -ii A82E A82F A831 A832 A833 A834 A835 A836 A837 A838 A84B A85E A876 A9AF
+# -it "Zelenia"
+
+hideall "--Reset--"
+hideall "--sync--"
+
+0.0 "--Reset--" ActorControl { command: "4000000F" } window 0,100000 jump 0
+
+0.0 "--sync--" InCombat { inGameCombat: "1" } window 0,1
+7.7 "--sync--" StartsUsing { id: "A9D8", source: "Zelenia" }
+13.4 "--sync--" Ability { id: "A9D8", source: "Zelenia" }
+14.2 "Alexandrian Thunder IV 1" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+17.2 "Alexandrian Thunder IV 2" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+22.6 "Shock" Ability { id: "A830", source: "Zelenia" }
+43.2 "Power Break" Ability { id: ["A868", "A869"], source: "Zelenia" }
+52.3 "--sync--" Ability { id: "A9D8", source: "Zelenia" }
+53.1 "Alexandrian Thunder IV 1" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+56.1 "Alexandrian Thunder IV 2" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+66.8 "Holy Hazard 1" Ability { id: ["A870", "A871", "A872", "A873", "A874", "A875"], source: "Zelenia" }
+69.9 "Holy Hazard 2" Ability { id: "A839", source: "Zelenia" }
+78.0 "--sync--" Ability { id: "A878", source: "Zelenia" }
+78.7 "Specter of the Lost" Ability { id: "A879", source: "Zelenia" }
+91.5 "Thunder Slash" Ability { id: ["A846", "A847"], source: "Zelenia" }
+92.3 "Alexandrian Thunder IV 1" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+95.3 "Alexandrian Thunder IV 2" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+106.6 "Holy Hazard 1" Ability { id: ["A870", "A871", "A872", "A873", "A874", "A875"], source: "Zelenia" }
+109.7 "Holy Hazard 2" Ability { id: "A839", source: "Zelenia" }
+121.1 "Roseblood Bloom" Ability { id: "A855", source: "Zelenia" } window 20,20
+122.2 "--sync--" Ability { id: "A9D7", source: "Zelenia" }
+123.2 "--untargetable--"
+125.2 "--sync--" Ability { id: "A856", source: "Zelenia" }
+146.2 "--targetable--"
+146.2 "Perfumed Quietus" Ability { id: "A857", source: "Zelenia" }
+
+# Phase 2
+152.2 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+153.3 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+158.7 "Alexandrian Thunder III" Ability { id: "A85C", source: "Zelenia" }
+178.7 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+179.8 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+185.2 "Alexandrian Thunder III" Ability { id: "A85C", source: "Zelenia" }
+196.3 "Power Break" Ability { id: ["A868", "A869"], source: "Zelenia" }
+202.4 "Shock" Ability { id: "A830", source: "Zelenia" }
+223.5 "Stock Break" Ability { id: "A84E", source: "Zelenia" } duration 4.1
+235.4 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+236.5 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+241.9 "Roseblood Drop" Ability { id: "A9B2", source: "Zelenia" }
+250.0 "Alexandrian Thunder III" Ability { id: "A85C", source: "Zelenia" }
+255.8 "--sync--" Ability { id: "A9B3", source: "Roseblood Drop" }
+264.6 "Power Break" Ability { id: ["A868", "A869"], source: "Zelenia" }
+273.6 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+274.7 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+280.1 "Roseblood Drop" Ability { id: "A9B2", source: "Zelenia" }
+294.1 "--sync--" Ability { id: "A9B3", source: "Roseblood Drop" }
+295.3 "Holy Hazard 1" Ability { id: ["A870", "A871", "A872", "A873", "A874", "A875"], source: "Zelenia" }
+298.4 "Holy Hazard 2" Ability { id: "A839", source: "Zelenia" }
+
+310.5 label "zelenia-loop"
+310.5 "Valorous Ascension" Ability { id: "A83E", source: "Zelenia" }
+317.6 "Shock" Ability { id: "A830", source: "Zelenia" }
+322.2 "Valorous Ascension (Thorns 1)" Ability { id: "A842", source: "Briar Thorn" }
+326.2 "Valorous Ascension (Thorns 2)" Ability { id: "A842", source: "Briar Thorn" }
+332.2 "Power Break" Ability { id: ["A868", "A869"], source: "Zelenia" }
+340.3 "Thorned Catharsis" Ability { id: "A877", source: "Zelenia" }
+351.3 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+352.4 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+357.8 "Roseblood Drop" Ability { id: "A9B2", source: "Zelenia" }
+371.8 "--sync--" Ability { id: "A9B3", source: "Roseblood Drop" }
+372.1 "--sync--" Ability { id: "A9D8", source: "Zelenia" }
+372.9 "Alexandrian Thunder IV 1" Ability { id: ["A9B6", "A9B7"], source: "Zelenia" }
+375.9 "Alexandrian Thunder IV 2" Ability { id: ["A9B6", "A9B7"], source: "Zelenia" }
+381.3 "Valorous Ascension" Ability { id: "A83E", source: "Zelenia" }
+394.9 "Valorous Ascension (Thorns 1)" Ability { id: "A842", source: "Briar Thorn" }
+398.9 "Valorous Ascension (Thorns 2)" Ability { id: "A842", source: "Briar Thorn" }
+402.9 "Power Break" Ability { id: ["A868", "A869"], source: "Zelenia" }
+412.0 "Thunder Slash" Ability { id: ["A846", "A847"], source: "Zelenia" }
+412.8 "Alexandrian Thunder IV 1" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+415.8 "Alexandrian Thunder IV 2" Ability { id: ["A84C", "A84D"], source: "Zelenia" }
+425.1 "--sync--" Ability { id: "A878", source: "Zelenia" }
+425.8 "Specter of the Lost" Ability { id: "A879", source: "Zelenia" }
+437.1 "Roseblood Bloom" Ability { id: "A853", source: "Zelenia" }
+438.2 "Queen's Crusade" Ability { id: "A854", source: "Zelenia" }
+443.6 "Roseblood Drop" Ability { id: "A9B2", source: "Zelenia" }
+457.6 "--sync--" Ability { id: "A9B3", source: "Roseblood Drop" }
+458.8 "Holy Hazard 1" Ability { id: ["A870", "A871", "A872", "A873", "A874", "A875"], source: "Zelenia" }
+461.9 "Holy Hazard 2" Ability { id: "A839", source: "Zelenia" }
+471.9 "Stock Break" Ability { id: "A84E", source: "Zelenia" } duration 4.1
+484.9 "Valorous Ascension" Ability { id: "A83E", source: "Zelenia" } forcejump "zelenia-loop"

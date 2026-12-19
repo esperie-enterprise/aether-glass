@@ -1,0 +1,36 @@
+[package]
+name = "aether-proxy"
+version = "0.7.0"
+edition = "2021"
+description = "Zero-regex FFXIV OverlayPlugin WebSocket pre-filter proxy and native trigger/DPS engine for AetherGlass"
+
+[lib]
+name = "aether_proxy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aether-proxy"
+path = "src/main.rs"
+
+[features]
+default = ["remote-proxy"]
+remote-proxy = ["dep:reqwest"]
+js = ["dep:boa_engine"]
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+boa_engine = { version = "0.20", optional = true }
+futures-util = "0.3"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+tokio-tungstenite = "0.26"
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"

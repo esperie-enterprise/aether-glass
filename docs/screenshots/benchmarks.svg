@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="1200" height="430" role="img" aria-label="AetherGlass Performance Benchmarks vs Defacto FFXIV Overlays">
+  <defs>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090E1A"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="barGreen" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="barCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="barAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="barRed" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B91C1C"/>
+      <stop offset="100%" stop-color="#F87171"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="428" rx="18" fill="url(#cardBg)" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- LEFT PANEL: RAM Footprint Comparison -->
+  <g transform="translate(36, 34)">
+    <text x="0" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" font-weight="800" fill="#F8FAFC">Physical Memory Footprint (Lower is Better)</text>
+    <text x="0" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">Raidboss HUD + DPS Meter running simultaneously (MB RAM)</text>
+
+    <!-- Row 1: AetherGlass Windows -->
+    <g transform="translate(0, 74)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#34D399">AetherGlass (Windows Win32)</text>
+      <text x="520" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#34D399">~35 MB  (-97%)</text>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="16" height="18" rx="6" fill="url(#barGreen)"/>
+    </g>
+
+    <!-- Row 2: AetherGlass macOS -->
+    <g transform="translate(0, 134)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#38BDF8">AetherGlass (macOS Native)*</text>
+      <text x="520" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#38BDF8">53.5 MB (-95%)</text>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="24" height="18" rx="6" fill="url(#barCyan)"/>
+    </g>
+
+    <!-- Row 3: BunnyHUD (WKWebView) -->
+    <g transform="translate(0, 194)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#CBD5E1">Bunny HUD (macOS WKWebView)</text>
+      <text x="520" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#FBBF24">~320 MB</text>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="138" height="18" rx="6" fill="url(#barAmber)"/>
+    </g>
+
+    <!-- Row 4: ACT OverlayPlugin CEF (Windows) -->
+    <g transform="translate(0, 254)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#CBD5E1">ACT OverlayPlugin CEF (Windows)</text>
+      <text x="520" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#FB923C">~850 MB</text>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="368" height="18" rx="6" fill="url(#barRed)" fill-opacity="0.82"/>
+    </g>
+
+    <!-- Row 5: Browsingway (Wine CEF) -->
+    <g transform="translate(0, 314)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#CBD5E1">Browsingway (Wine CEF on macOS)</text>
+      <text x="520" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#F87171">~1,200 MB</text>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="520" height="18" rx="6" fill="url(#barRed)"/>
+    </g>
+
+    <text x="0" y="376" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">*Measured live via macOS `footprint`: AetherGlass.app 50.0 MB + Rust aether-proxy 3.5 MB = 53.5 MB total.</text>
+  </g>
+
+  <!-- Vertical divider -->
+  <line x1="600" y1="32" x2="600" y2="398" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- RIGHT PANEL: O(1) Pre-Filter Benchmarks on 2.03M Real Dawntrail Log Lines -->
+  <g transform="translate(636, 34)">
+    <text x="0" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" font-weight="800" fill="#F8FAFC">O(1) Pre-Filter Noise Reduction (Real Logs)</text>
+    <text x="0" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">2,030,000 Dawntrail ACT lines · 100.0% Boss Casts &amp; Mechanics Retained</text>
+
+    <!-- Row 1: 24-Man Alliance Raid -->
+    <g transform="translate(0, 74)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">24-Man Alliance Raid (San d'Oria)</text>
+      <text x="524" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#34D399">94.7% dropped</text>
+      <rect x="0" y="24" width="524" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="496" height="18" rx="6" fill="url(#barGreen)"/>
+      <text x="8" y="37" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#042F2E">340,058 / 359,147 lines cut · 693/693 casts kept</text>
+    </g>
+
+    <!-- Row 2: 8-Man Raid -->
+    <g transform="translate(0, 134)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">8-Man Raid (AAC Light-heavyweight M3)</text>
+      <text x="524" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#34D399">91.1% dropped</text>
+      <rect x="0" y="24" width="524" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="477" height="18" rx="6" fill="url(#barGreen)"/>
+      <text x="8" y="37" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#042F2E">69,298 / 76,066 lines cut · 343/343 casts kept</text>
+    </g>
+
+    <!-- Row 3: 8-Man Trial -->
+    <g transform="translate(0, 194)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">8-Man Trial (The Windward Wilds)</text>
+      <text x="524" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#38BDF8">88.5% dropped</text>
+      <rect x="0" y="24" width="524" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="464" height="18" rx="6" fill="url(#barCyan)"/>
+      <text x="8" y="37" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#082F49">39,714 / 44,888 lines cut · 365/365 casts kept</text>
+    </g>
+
+    <!-- Row 4: 4-Man Dungeon -->
+    <g transform="translate(0, 254)">
+      <text x="0" y="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">4-Man Dungeon (Tender Valley)</text>
+      <text x="524" y="15" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#38BDF8">88.1% dropped</text>
+      <rect x="0" y="24" width="524" height="18" rx="6" fill="#1E293B"/>
+      <rect x="0" y="24" width="462" height="18" rx="6" fill="url(#barCyan)"/>
+      <text x="8" y="37" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#082F49">33,144 / 37,618 lines cut · 147/147 casts kept</text>
+    </g>
+
+    <!-- Integrity summary badge -->
+    <rect x="0" y="318" width="524" height="44" rx="10" fill="#064E3B" fill-opacity="0.45" stroke="#10B981" stroke-opacity="0.6" stroke-width="1"/>
+    <text x="262" y="345" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12.5" font-weight="700" fill="#6EE7B7">✓ 6,774 / 6,774 Boss Casts &amp; 6,760 / 6,760 Mechanics Preserved (100.0%)</text>
+
+    <text x="0" y="376" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">Zero regexes on hot path · Fail-open on unknown line codes · /ws/raw unfiltered for DPS meters.</text>
+  </g>
+</svg>

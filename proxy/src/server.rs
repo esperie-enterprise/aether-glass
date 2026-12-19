@@ -1,0 +1,545 @@
+use crate::engine::AetherEngine;
+use crate::filter;
+use axum::{
+    extract::{
+        ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    response::{IntoResponse, Json},
+    routing::get,
+    Router,
+};
+#[cfg(feature = "remote-proxy")]
+use axum::{
+    body::Body,
+    extract::Path as AxumPath,
+    http::{header, Response, StatusCode},
+};
+use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
+#[cfg(feature = "remote-proxy")]
+use std::collections::{HashMap, VecDeque};
+use std::{
+    env,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::broadcast;
+use tokio_tungstenite::{connect_async, tungstenite::Message as TungMsg};
+use tower_http::{cors::CorsLayer, services::ServeDir};
+
+#[cfg(feature = "remote-proxy")]
+const MAX_REMOTE_CACHE_BYTES: usize = 16 * 1024 * 1024;
+#[cfg(feature = "remote-proxy")]
+const MAX_SINGLE_CACHE_ENTRY: usize = 8 * 1024 * 1024;
+
+#[cfg(feature = "remote-proxy")]
+struct RemoteCache {
+    entries: HashMap<String, (String, Vec<u8>)>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+}
+
+#[cfg(feature = "remote-proxy")]
+impl RemoteCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            total_bytes: 0,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<(String, Vec<u8>)> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: String, content_type: String, body: Vec<u8>) {
+        if body.len() > MAX_SINGLE_CACHE_ENTRY {
+            return;
+        }
+        while self.total_bytes + body.len() > MAX_REMOTE_CACHE_BYTES {
+            let Some(evict) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((_, old)) = self.entries.remove(&evict) {
+                self.total_bytes = self.total_bytes.saturating_sub(old.len());
+            }
+        }
+        if let Some((_, prev)) = self.entries.insert(key.clone(), (content_type, body.clone())) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.len());
+        } else {
+            self.order.push_back(key);
+        }
+        self.total_bytes += body.len();
+    }
+}
+
+pub struct AppState {
+    pub upstream_url: String,
+    pub upstream_reachable: AtomicBool,
+    pub active_clients: AtomicUsize,
+    pub total_log_lines: AtomicU64,
+    pub forwarded_log_lines: AtomicU64,
+    pub dropped_log_lines: AtomicU64,
+    engine: Mutex<Option<AetherEngine>>,
+    hud_tx: broadcast::Sender<String>,
+    #[cfg(feature = "remote-proxy")]
+    http_client: reqwest::Client,
+    #[cfg(feature = "remote-proxy")]
+    remote_cache: Mutex<RemoteCache>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatsResponse {
+    pub upstream: String,
+    pub upstream_reachable: bool,
+    pub active_clients: usize,
+    pub total_log_lines: u64,
+    pub forwarded_log_lines: u64,
+    pub dropped_log_lines: u64,
+    pub drop_ratio_pct: f64,
+}
+
+impl AppState {
+    pub fn new(upstream_url: String) -> Self {
+        let (hud_tx, _) = broadcast::channel(256);
+        #[cfg(feature = "remote-proxy")]
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("reqwest client");
+        Self {
+            upstream_url,
+            upstream_reachable: AtomicBool::new(false),
+            active_clients: AtomicUsize::new(0),
+            total_log_lines: AtomicU64::new(0),
+            forwarded_log_lines: AtomicU64::new(0),
+            dropped_log_lines: AtomicU64::new(0),
+            engine: Mutex::new(None),
+            hud_tx,
+            #[cfg(feature = "remote-proxy")]
+            http_client,
+            #[cfg(feature = "remote-proxy")]
+            remote_cache: Mutex::new(RemoteCache::new()),
+        }
+    }
+
+    pub fn stats(&self) -> StatsResponse {
+        let total = self.total_log_lines.load(Ordering::Relaxed);
+        let dropped = self.dropped_log_lines.load(Ordering::Relaxed);
+        let forwarded = self.forwarded_log_lines.load(Ordering::Relaxed);
+        let drop_ratio_pct = if total > 0 {
+            ((dropped as f64 / total as f64) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        };
+        StatsResponse {
+            upstream: self.upstream_url.clone(),
+            upstream_reachable: self.upstream_reachable.load(Ordering::Relaxed),
+            active_clients: self.active_clients.load(Ordering::Relaxed),
+            total_log_lines: total,
+            forwarded_log_lines: forwarded,
+            dropped_log_lines: dropped,
+            drop_ratio_pct,
+        }
+    }
+}
+
+pub fn load_default_engine() -> AetherEngine {
+    if let Ok(ir_dir) = env::var("AETHER_IR_DIR") {
+        if let Ok(eng) = AetherEngine::from_split_dir(std::path::Path::new(&ir_dir)) {
+            return eng;
+        }
+    }
+    if let Ok(ir_path) = env::var("AETHER_IR_PATH") {
+        if let Ok(text) = std::fs::read_to_string(&ir_path) {
+            if let Ok(eng) = AetherEngine::from_json(&text) {
+                return eng;
+            }
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        let split_dir = PathBuf::from(&home).join(".config/aether-glass/ir");
+        if let Ok(eng) = AetherEngine::from_split_dir(&split_dir) {
+            return eng;
+        }
+        let mono_path = PathBuf::from(home).join(".config/aether-glass/aether-ir.json");
+        if let Ok(text) = std::fs::read_to_string(mono_path) {
+            if let Ok(eng) = AetherEngine::from_json(&text) {
+                return eng;
+            }
+        }
+    }
+    AetherEngine::empty()
+}
+
+pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
+    #[allow(unused_mut)]
+    let mut app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/stats", get(stats_handler))
+        .route("/ws", get(ws_filtered_handler))
+        .route("/ws/raw", get(ws_raw_handler))
+        .route("/hud", get(ws_hud_handler))
+        .route("/MiniParse", get(ws_miniparse_handler))
+        .route("/BeforeLogLineRead", get(ws_before_log_handler));
+
+    #[cfg(feature = "remote-proxy")]
+    {
+        app = app.route("/remote/{*rest}", get(remote_proxy_handler));
+    }
+
+    let mut app = app.layer(CorsLayer::permissive()).with_state(state);
+
+    if let Some(dir) = static_dir {
+        if dir.is_dir() {
+            app = app.nest_service("/cactbot", ServeDir::new(dir));
+        }
+    }
+
+    app
+}
+
+async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<StatsResponse> {
+    Json(state.stats())
+}
+
+#[cfg(feature = "remote-proxy")]
+async fn remote_proxy_handler(
+    AxumPath(rest): AxumPath<String>,
+    State(state): State<Arc<AppState>>,
+) -> Response<Body> {
+    let clean = rest.trim_start_matches('/');
+    if clean.is_empty() {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .body(Body::from("invalid remote url"))
+            .unwrap();
+    }
+    let upstream_url = format!("https://{clean}");
+
+    if let Ok(cache) = state.remote_cache.lock() {
+        if let Some((ct, body)) = cache.get(&upstream_url) {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, ct)
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .body(Body::from(body))
+                .unwrap();
+        }
+    }
+
+    match state.http_client.get(&upstream_url).send().await {
+        Ok(resp) => {
+            let status =
+                StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            let ct = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/octet-stream")
+                .to_string();
+            match resp.bytes().await {
+                Ok(bytes) => {
+                    let body = bytes.to_vec();
+                    if status == StatusCode::OK {
+                        if let Ok(mut cache) = state.remote_cache.lock() {
+                            cache.insert(upstream_url, ct.clone(), body.clone());
+                        }
+                    }
+                    Response::builder()
+                        .status(status)
+                        .header(header::CONTENT_TYPE, ct)
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .body(Body::from(body))
+                        .unwrap()
+                }
+                Err(e) => Response::builder()
+                    .status(StatusCode::BAD_GATEWAY)
+                    .body(Body::from(format!("upstream read error: {e}")))
+                    .unwrap(),
+            }
+        }
+        Err(e) => Response::builder()
+            .status(StatusCode::BAD_GATEWAY)
+            .body(Body::from(format!("upstream fetch error: {e}")))
+            .unwrap(),
+    }
+}
+
+async fn ws_hud_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |mut socket| async move {
+        let mut rx = state.hud_tx.subscribe();
+        while let Ok(payload) = rx.recv().await {
+            if socket.send(AxumMsg::Text(payload.into())).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+async fn ws_filtered_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let target = state.upstream_url.clone();
+    ws.on_upgrade(move |socket| handle_proxy_socket(socket, state, target, true))
+}
+
+async fn ws_raw_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let target = state.upstream_url.clone();
+    ws.on_upgrade(move |socket| handle_proxy_socket(socket, state, target, false))
+}
+
+async fn ws_miniparse_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let target = replace_ws_path(&state.upstream_url, "/MiniParse");
+    ws.on_upgrade(move |socket| handle_proxy_socket(socket, state, target, false))
+}
+
+async fn ws_before_log_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let target = replace_ws_path(&state.upstream_url, "/BeforeLogLineRead");
+    ws.on_upgrade(move |socket| handle_proxy_socket(socket, state, target, false))
+}
+
+fn replace_ws_path(base_url: &str, new_path: &str) -> String {
+    if let Some(scheme_end) = base_url.find("://") {
+        let rest = &base_url[scheme_end + 3..];
+        if let Some(slash) = rest.find('/') {
+            return format!("{}{}", &base_url[..scheme_end + 3 + slash], new_path);
+        }
+    }
+    format!("{base_url}{new_path}")
+}
+
+async fn handle_proxy_socket(
+    client_ws: WebSocket,
+    state: Arc<AppState>,
+    target_upstream: String,
+    apply_filter: bool,
+) {
+    let upstream_res =
+        tokio::time::timeout(Duration::from_secs(3), connect_async(&target_upstream)).await;
+
+    let Ok(Ok((upstream_ws, _))) = upstream_res else {
+        state.upstream_reachable.store(false, Ordering::Relaxed);
+        let mut client_ws = client_ws;
+        let _ = client_ws.close().await;
+        return;
+    };
+
+    state.upstream_reachable.store(true, Ordering::Relaxed);
+    state.active_clients.fetch_add(1, Ordering::Relaxed);
+
+    let (mut client_tx, mut client_rx) = client_ws.split();
+    let (mut up_tx, mut up_rx) = upstream_ws.split();
+    let state_up = Arc::clone(&state);
+
+    let c2u = tokio::spawn(async move {
+        while let Some(Ok(msg)) = client_rx.next().await {
+            let tung_msg = match msg {
+                AxumMsg::Text(t) => TungMsg::Text(t.to_string().into()),
+                AxumMsg::Binary(b) => TungMsg::Binary(b),
+                AxumMsg::Ping(p) => TungMsg::Ping(p),
+                AxumMsg::Pong(p) => TungMsg::Pong(p),
+                AxumMsg::Close(_) => {
+                    let _ = up_tx.close().await;
+                    break;
+                }
+            };
+            if up_tx.send(tung_msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let u2c = tokio::spawn(async move {
+        while let Some(Ok(msg)) = up_rx.next().await {
+            match msg {
+                TungMsg::Text(t) => {
+                    let text: &str = t.as_ref();
+                    if apply_filter {
+                        let (forward, was_log) = filter::evaluate_ws_message(text);
+                        if was_log {
+                            state_up.total_log_lines.fetch_add(1, Ordering::Relaxed);
+                            if forward {
+                                state_up.forwarded_log_lines.fetch_add(1, Ordering::Relaxed);
+                            } else {
+                                state_up.dropped_log_lines.fetch_add(1, Ordering::Relaxed);
+                                continue;
+                            }
+                        }
+                        if state_up.hud_tx.receiver_count() > 0 {
+                            let now = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map(|d| d.as_secs_f64())
+                                .unwrap_or(0.0);
+                            if let Ok(mut guard) = state_up.engine.lock() {
+                                let eng = guard.get_or_insert_with(load_default_engine);
+                                for ev in eng.process_ws_message(text, now) {
+                                    if let Ok(s) = serde_json::to_string(&ev) {
+                                        let _ = state_up.hud_tx.send(s);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if client_tx
+                        .send(AxumMsg::Text(text.to_owned().into()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                TungMsg::Binary(b) => {
+                    if client_tx.send(AxumMsg::Binary(b)).await.is_err() {
+                        break;
+                    }
+                }
+                TungMsg::Ping(p) => {
+                    if client_tx.send(AxumMsg::Ping(p)).await.is_err() {
+                        break;
+                    }
+                }
+                TungMsg::Pong(p) => {
+                    if client_tx.send(AxumMsg::Pong(p)).await.is_err() {
+                        break;
+                    }
+                }
+                TungMsg::Close(_) => {
+                    let _ = client_tx.close().await;
+                    break;
+                }
+                TungMsg::Frame(_) => {}
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = c2u => {},
+        _ = u2c => {},
+    }
+
+    state.active_clients.fetch_sub(1, Ordering::Relaxed);
+}
+
+pub fn spawn_upstream_probe(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let host_port = state
+            .upstream_url
+            .trim_start_matches("ws://")
+            .trim_start_matches("wss://")
+            .split('/')
+            .next()
+            .unwrap_or("127.0.0.1:10501")
+            .to_owned();
+
+        loop {
+            let reachable = tokio::time::timeout(
+                Duration::from_millis(500),
+                tokio::net::TcpStream::connect(&host_port),
+            )
+            .await
+            .map(|r| r.is_ok())
+            .unwrap_or(false);
+            state.upstream_reachable.store(reachable, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    });
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::accept_async;
+
+    #[tokio::test]
+    async fn proxy_filters_player_noise_and_forwards_boss_and_rpc() {
+        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_addr = up_listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (stream, _) = up_listener.accept().await.unwrap();
+            let mut ws = accept_async(stream).await.unwrap();
+
+            if let Some(Ok(TungMsg::Text(req))) = ws.next().await {
+                assert!(req.contains("cactbotLoadUser"));
+                ws.send(TungMsg::Text(r#"{"rseq":0,"userLocation":"/tmp"}"#.into()))
+                    .await
+                    .unwrap();
+            }
+
+            ws.send(TungMsg::Text(
+                r#"{"type":"LogLine","line":["21","2026-12-19T13:15:19Z","1048311F","Player","0007","attack"]}"#.into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(TungMsg::Text(
+                r#"{"type":"LogLine","line":["20","2026-12-19T13:15:19Z","40001438","Eye of the Scorpion","BF00","Eyes on Me"]}"#.into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(TungMsg::Text(
+                r#"{"type":"LogLine","line":["27","2026-12-19T13:15:20Z","1048311F","Player","0000","0000","008B"]}"#.into(),
+            ))
+            .await
+            .unwrap();
+            let _ = ws.close(None).await;
+        });
+
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy_listener.local_addr().unwrap();
+        let state = Arc::new(AppState::new(format!("ws://{up_addr}/ws")));
+        let app = build_router(Arc::clone(&state), None);
+        tokio::spawn(async move {
+            axum::serve(proxy_listener, app).await.unwrap();
+        });
+
+        let (mut client, _) = connect_async(format!("ws://{proxy_addr}/ws"))
+            .await
+            .unwrap();
+        client
+            .send(TungMsg::Text(
+                r#"{"call":"cactbotLoadUser","overlayName":"raidboss","rseq":0}"#.into(),
+            ))
+            .await
+            .unwrap();
+
+        let mut received = Vec::new();
+        while let Some(Ok(msg)) = client.next().await {
+            if let TungMsg::Text(t) = msg {
+                received.push(t.to_string());
+            } else if matches!(msg, TungMsg::Close(_)) {
+                break;
+            }
+        }
+
+        assert_eq!(received.len(), 3);
+        assert!(received[0].contains(r#""rseq":0"#));
+        assert!(received[1].contains("BF00"));
+        assert!(received[2].contains("008B"));
+
+        let stats = state.stats();
+        assert_eq!(stats.total_log_lines, 3);
+        assert_eq!(stats.forwarded_log_lines, 2);
+        assert_eq!(stats.dropped_log_lines, 1);
+    }
+}

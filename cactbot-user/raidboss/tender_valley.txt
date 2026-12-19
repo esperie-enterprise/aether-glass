@@ -1,0 +1,180 @@
+### TENDER VALLEY
+# ZoneId: 1203
+
+hideall "--Reset--"
+hideall "--sync--"
+
+# .*is no longer sealed
+0.0 "--Reset--" SystemLogMessage { id: "7DE" } window 0,100000 jump 0
+
+#~~~~~~~~~~~~~~#
+# Barreltender #
+#~~~~~~~~~~~~~~#
+
+# TODO: get a longer pull and confirm loop
+
+# Spineblossom will be sealed off
+1000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "133B" } window 1000,1
+1004.2 "--sync--" StartsUsing { id: "9210", source: "Barreltender" }
+1009.1 "Barbed Bellow" Ability { id: "9210", source: "Barreltender" }
+1015.2 "--sync--" Ability { id: "9211", source: "Barreltender" }
+1023.5 "--sync--" Ability { id: "9208", source: "Barreltender" }
+1024.0 "Heavyweight Needles" Ability { id: "920A", source: "Barreltender" }
+1034.5 "--sync--" Ability { id: "9208", source: "Barreltender" }
+1034.9 "Heavyweight Needles" Ability { id: "920A", source: "Barreltender" }
+1043.8 "--sync--" Ability { id: "9211", source: "Barreltender" }
+1049.1 "Tender Drop" Ability { id: "920B", source: "Barreltender" }
+1060.1 "Barrel Breaker" Ability { id: "920E", source: "Barreltender" }
+1062.8 "Needle Storm / Superstorm" Ability { id: ["920C", "920D"], source: "Barreltender" }
+1073.5 "Succulent Stomp" Ability { id: "920F", source: "Barreltender" }
+1079.7 "--sync--" Ability { id: "9211", source: "Barreltender" }
+1089.0 "Prickly Left / Right" Ability { id: ["98F2", "98F3"], source: "Barreltender" }
+1099.1 "Tender Fury" Ability { id: "994A", source: "Barreltender" }
+1105.2 "--sync--" Ability { id: "9211", source: "Barreltender" }
+
+1110.2 label "barreltender-loop"
+1110.2 "Tender Drop" Ability { id: "920B", source: "Barreltender" }
+1120.4 "--sync--" Ability { id: "9208", source: "Barreltender" }
+1120.9 "Heavyweight Needles" Ability { id: "920A", source: "Barreltender" }
+1124.1 "Needle Storm / Superstorm" Ability { id: ["920C", "920D"], source: "Barreltender" }
+1130.6 "Succulent Stomp" Ability { id: "920F", source: "Barreltender" }
+1137.7 "--sync--" Ability { id: "9211", source: "Barreltender" }
+1143.0 "Tender Drop" Ability { id: "920B", source: "Barreltender" } forcejump "barreltender-loop"
+
+# ALL ENCOUNTER ABILITIES
+# 9208 Heavyweight Needles - Boss cast
+# 920A Heavyweight Needles - Conal AoEs
+# 920B Tender Drop - Summons small and large cacti
+# 920C Needle Storm - Small cactus AoE
+# 920D Needle Superstorm - Large cactus AoE
+# 920E Barrel Breaker - Radial knockback
+# 920F Succulent Stomp - Stack marker
+# 9210 Barbed Bellow - Raidwide
+# 9211 --sync--
+# 98F2 Prickly Right - 270-degree cleave (right)
+# 98F3 Prickly Left - 270-degree cleave (left)
+# 994A Tender Fury - Tank buster
+
+
+#~~~~~~~~~~~~#
+# Anthracite #
+#~~~~~~~~~~~~#
+
+# The tremendous tank will be sealed off
+2000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "133C" } window 2000,1
+2007.3 "--sync--" StartsUsing { id: "8EBE", source: "Anthracite" }
+2013.5 "Anthrabomb" Ability { id: "8EBE", source: "Anthracite" }
+2014.5 "--sync--" Ability { id: "8EBF", source: "Anthracite" }
+2018.5 "Anthrabomb" Ability { id: "8E31", source: "Anthracite" }
+2026.7 "Anthrabomb" Ability { id: "8EBE", source: "Anthracite" }
+2027.7 "--sync--" Ability { id: "8EC0", source: "Anthracite" }
+2031.7 "Hot Blast" Ability { id: "8EC1", source: "Anthracite" }
+2042.1 "Anthrabomb" Ability { id: "8EBE", source: "Anthracite" }
+2043.1 "--sync--" Ability { id: "8EC0", source: "Anthracite" }
+2047.1 "Hot Blast + Anthrabomb" Ability { id: "8EC1", source: "Anthracite" }
+2054.2 "--sync--" Ability { id: "8ECC", source: "Anthracite" }
+2054.8 "Carbonaceous Combustion" Ability { id: "8ECD", source: "Anthracite" }
+
+2066.1 label "anthracite-loop"
+2066.1 "Carniflagration 1" Ability { id: "8EC3", source: "Anthracite" }
+2067.1 "--sync--" Ability { id: "8EC0", source: "Anthracite" }
+2071.1 "Hot Blast + Anthrabomb 1" Ability { id: "8EC1", source: "Anthracite" }
+2073.7 "Carniflagration 2" Ability { id: "8EC4", source: "Anthracite" }
+2074.7 "--sync--" Ability { id: "8EC6", source: "Anthracite" }
+2078.7 "Hot Blast + Anthrabomb 2" Ability { id: "8EC7", source: "Anthracite" }
+2081.3 "Carniflagration 3" Ability { id: "8EC4", source: "Anthracite" }
+2082.3 "--sync--" Ability { id: "8EC6", source: "Anthracite" }
+2086.3 "Hot Blast + Anthrabomb 3" Ability { id: "8EC7", source: "Anthracite" }
+2088.7 "Anthrabomb" Ability { id: "8EC9", source: "Anthracite" }
+2096.9 "--sync--" Ability { id: "8ECA", source: "Anthracite" }
+2097.3 "Burning Coals" Ability { id: "8ECB", source: "Anthracite" }
+2107.4 "--sync--" Ability { id: "9643", source: "Anthracite" }
+2108.3 "Chimney Smack" Ability { id: "9644", source: "Anthracite" }
+2122.7 "Carniflagration 1" Ability { id: "8EC3", source: "Anthracite" } forcejump "anthracite-loop"
+
+# ALL ENCOUNTER ABILITIES
+# 8E31 Anthrabomb - Ground circle AoE (first wave)
+# 8E32 Anthrabomb - Ground circle AoE (follow-up waves)
+# 8EBE Anthrabomb - Boss bomb toss cast
+# 8EBF Anthrabomb - Bomb placement (circle)
+# 8EC0 --sync-- (pipe bomb placement)
+# 8EC1 Hot Blast - Pipe line AoE (first wave)
+# 8EC2 --sync--
+# 8EC3 Carniflagration - Multi-wave bomb sequence start
+# 8EC4 Carniflagration - Follow-up bomb toss
+# 8EC5 Anthrabomb - Follow-up bomb placement
+# 8EC6 --sync-- (follow-up pipe bomb placement)
+# 8EC7 Hot Blast - Pipe line AoE (follow-up waves)
+# 8EC8 --sync--
+# 8EC9 Anthrabomb - Spread AoEs
+# 8ECA Burning Coals - Boss cast (stack)
+# 8ECB Burning Coals - Stack damage hit
+# 8ECC Carbonaceous Combustion - Boss cast (raidwide)
+# 8ECD Carbonaceous Combustion - Raidwide damage hit
+# 9643 Chimney Smack - Boss cast (tank buster)
+# 9644 Chimney Smack - Tank buster hit
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Greatest Serpent of Tural #
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+# TODO: get a longer pull and confirm loop
+
+# The Altar of the Urn Exulted will be sealed off
+3000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "133D" } window 3000,1
+3005.1 "--sync--" StartsUsing { id: "8F8C", source: "Greatest Serpent of Tural" }
+3010.1 "Dubious Tulidisaster" Ability { id: "8F8C", source: "Greatest Serpent of Tural" }
+3014.6 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" }
+3019.6 "Bouncy Council" Ability { id: "8F8A", source: "Greatest Serpent of Tural" }
+3032.4 "Misplaced Mystery" Ability { id: "8F8E", source: "Lesser Serpent of Tural" }
+3042.1 "--sync--" Ability { id: "8F88", source: "Greatest Serpent of Tural" }
+3043.0 "Screes of Fury" Ability { id: "8F95", source: "Greatest Serpent of Tural" }
+3046.7 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" }
+3051.8 "Bouncy Council" Ability { id: "8F8A", source: "Greatest Serpent of Tural" }
+3064.7 "Exalted Wobble" Ability { id: "8F8D", source: "Lesser Serpent of Tural" }
+3069.8 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" }
+3076.6 "Greatest Labyrinth" Ability { id: "8F89", source: "Greatest Serpent of Tural" }
+3094.6 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" } window 10,10
+3099.6 "Bouncy Council" Ability { id: "8F8A", source: "Greatest Serpent of Tural" }
+3112.5 "Exalted Wobble + Misplaced Mystery" Ability { id: "8F8E", source: "Lesser Serpent of Tural" }
+3115.6 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" }
+3120.2 "Moist Summoning" Ability { id: "8F87", source: "Greatest Serpent of Tural" }
+3130.5 "--sync--" Ability { id: "8F91", source: "Great Serpent of Tural" }
+3130.6 "Mighty Blorp 1" Ability { id: "9C2F", source: "Great Serpent of Tural" }
+3136.7 "--sync--" Ability { id: "8F90", source: "Great Serpent of Tural" }
+3136.9 "Mighty Blorp 2" Ability { id: "9C2E", source: "Great Serpent of Tural" }
+3143.0 "--sync--" Ability { id: "8F8F", source: "Great Serpent of Tural" }
+3143.1 "Mighty Blorp 3" Ability { id: "9C2D", source: "Great Serpent of Tural" }
+3153.9 "--sync--" Ability { id: "8F86", source: "Greatest Serpent of Tural" }
+3154.9 "Greatest Flood" Ability { id: "8F94", source: "Greatest Serpent of Tural" }
+3155.3 "--sync--" Ability { id: "8F8B", source: "Greatest Serpent of Tural" }
+3160.4 "Bouncy Council" Ability { id: "8F8A", source: "Greatest Serpent of Tural" }
+3173.3 "Exalted Wobble + Misplaced Mystery" Ability { id: "8F8E", source: "Lesser Serpent of Tural" }
+3173.6 "Great Torrent" Ability { id: "8F85", source: "Greatest Serpent of Tural" }
+3181.5 "Great Torrent" #Ability { id: "8F92", source: "Greatest Serpent of Tural" }
+3187.2 "Great Torrent (Spread)" Ability { id: "8F93", source: "Greatest Serpent of Tural" } window 5,5
+3194.2 "Dubious Tulidisaster" Ability { id: "8F8C", source: "Greatest Serpent of Tural" }
+3203.1 "Screes of Fury" Ability { id: "8F88", source: "Greatest Serpent of Tural" }
+
+# ALL ENCOUNTER ABILITIES
+# 8F85 Great Torrent - Spawns moving puddles + spread
+# 8F86 Greatest Flood - Boss cast (knockback)
+# 8F87 Moist Summoning - Summons Great Serpent of Tural
+# 8F88 Screes of Fury - Boss cast (tank buster)
+# 8F89 Greatest Labyrinth - Maze tile puzzle
+# 8F8A Bouncy Council - Summons Lesser Serpents of Tural
+# 8F8B --sync--
+# 8F8C Dubious Tulidisaster - Raidwide
+# 8F8D Exalted Wobble - Lesser Serpent circle AoE
+# 8F8E Misplaced Mystery - Lesser Serpent line AoE
+# 8F8F Mighty Blorp - 3rd stack cast
+# 8F90 Mighty Blorp - 2nd stack cast
+# 8F91 Mighty Blorp - 1st stack cast
+# 8F92 Great Torrent - Ground puddle AoEs
+# 8F93 Great Torrent - Spread damage hit
+# 8F94 Greatest Flood - Knockback hit
+# 8F95 Screes of Fury - Tank buster hit
+# 9C2D Mighty Blorp - 3rd stack hit
+# 9C2E Mighty Blorp - 2nd stack hit
+# 9C2F Mighty Blorp - 1st stack hit

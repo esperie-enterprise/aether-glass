@@ -1,0 +1,211 @@
+### THE CLYTEUM
+# ZoneId: 1345
+
+hideall "--Reset--"
+hideall "--sync--"
+
+# .*is no longer sealed
+0.0 "--Reset--" SystemLogMessage { id: "7DE" } window 0,100000 jump 0
+
+#~~~~~~~~~~~~~~~~~~~~~~~#
+# Eye of the Scorpion   #
+#~~~~~~~~~~~~~~~~~~~~~~~#
+
+# -ii C3BE BEFF
+# -ic "1st Legion Laquearius" "Jullus pyr Norbanus" "Visitant Vodoriga"
+
+# Forum Floricomum will be sealed off
+1000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "1583" } window 1000,1
+1004.4 "--sync--" StartsUsing { id: "BF00", source: "Eye of the Scorpion" }
+1009.3 "Eyes on Me" Ability { id: "BF00", source: "Eye of the Scorpion" }
+1025.5 "--sync--" Ability { id: ["C3FF", "C400"], source: "Eye of the Scorpion" }
+1025.9 "Petrifying Beam" Ability { id: ["C401", "C402"], source: "Eye of the Scorpion" }
+1035.7 "--sync--" Ability { id: ["C3FF", "C400"], source: "Eye of the Scorpion" }
+1036.1 "Petrifying Beam" Ability { id: ["C401", "C402"], source: "Eye of the Scorpion" }
+1045.4 "Eyes on Me" Ability { id: "BF00", source: "Eye of the Scorpion" }
+1051.7 "Motion Scanner" Ability { id: "BEFD", source: "Eye of the Scorpion" }
+1071.1 "Ballistic Missile" Ability { id: "BF01", source: "Eye of the Scorpion" }
+1079.2 "Penetrator Missile" Ability { id: "BF05", source: "Eye of the Scorpion" }
+
+1080.6 label "scorpion-loop"
+1080.6 "Ballistic Missile" Ability { id: "BF01", source: "Eye of the Scorpion" }
+1085.6 "Surface Missile" #Ability { id: "BF02", source: "Eye of the Scorpion" }
+1087.6 "Surface Missile" #Ability { id: "BF02", source: "Eye of the Scorpion" }
+1093.6 "--sync--" Ability { id: ["C3FF", "C400"], source: "Eye of the Scorpion" }
+1094.2 "Petrifying Beam" Ability { id: ["C401", "C402"], source: "Eye of the Scorpion" }
+1104.3 "Eyes on Me" Ability { id: "BF00", source: "Eye of the Scorpion" }
+1110.5 "Motion Scanner" Ability { id: "BEFD", source: "Eye of the Scorpion" }
+1122.2 "Anti-personnel Missile" Ability { id: "BF03", source: "Eye of the Scorpion" }
+1137.2 "Eyes on Me" Ability { id: "BF00", source: "Eye of the Scorpion" }
+1139.6 "Ballistic Missile" Ability { id: "BF01", source: "Eye of the Scorpion" } forcejump "scorpion-loop"
+
+# IGNORED ABILITIES
+# C3BE --sync-- (auto-attack)
+# BEFF Launch (penalty for moving during Motion Tracker)
+
+# ALL ENCOUNTER ABILITIES
+# BEFD Motion Scanner - Moving scanner beam (gives Motion Tracker debuff)
+# BF00 Eyes on Me - Raidwide
+# BF01 Ballistic Missile - Prepares Surface Missile AoEs
+# BF02 Surface Missile - Ground circle AoEs
+# BF03 Anti-personnel Missile - Spread AoEs
+# BF05 Penetrator Missile - Stack marker
+# C3FF Petrifying Beam - Boss cast (beam right, safe boss left)
+# C400 Petrifying Beam - Boss cast (beam left, safe boss right)
+# C401 Petrifying Beam - Damage hit paired with C3FF
+# C402 Petrifying Beam - Damage hit paired with C400
+
+
+#~~~~~~~#
+# Chort #
+#~~~~~~~#
+
+# -it "Chort"
+# TODO: get a longer pull and confirm loop
+
+# The stockyard will be sealed off
+2000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "1584" } window 2000,1
+2004.2 "--sync--" StartsUsing { id: "BEF4", source: "Chort" }
+2009.1 "--sync--" Ability { id: "BEF4", source: "Chort" }
+2009.9 "Ripples of Gloom" Ability { id: "C4E8", source: "Chort" }
+2015.3 "--sync--" Ability { id: "BEF8", source: "Chort" }
+2021.9 "Mortifying Flesh" Ability { id: "BEE5", source: "Chort" }
+2021.9 "--untargetable--"
+2022.5 "Mortifying Flesh" #Ability { id: "C4E0", source: "Chort" }
+2027.1 "--sync--" Ability { id: "BEED", source: "Chort" }
+2027.4 "Mortifying Flesh" Ability { id: "BEEC", source: "Chort" }
+2030.1 "Bodyweight Exorcism" Ability { id: "BEEE", source: "Chort" }
+2031.1 "--targetable--"
+2035.1 "--sync--" Ability { id: "BEF8", source: "Chort" }
+2041.7 "Basic Vomit" Ability { id: "C4B9", source: "Chort" }
+2053.4 "--sync--" Ability { id: "BEEF", source: "Chort" }
+2054.4 "Bodyweight Exorcism 1" Ability { id: "BEF2", source: "Chort" }
+2057.4 "Bodyweight Exorcism 2" Ability { id: "BEF2", source: "Chort" }
+2060.4 "Bodyweight Exorcism 3" Ability { id: "BEF2", source: "Chort" }
+2063.4 "Bodyweight Exorcism 4" Ability { id: "BEF2", source: "Chort" }
+2063.6 "--sync--" Ability { id: "BEF1", source: "Chort" }
+
+2075.7 label "chort-loop"
+2075.7 "--sync--" Ability { id: "BEF4", source: "Chort" }
+2076.5 "Ripples of Gloom" Ability { id: "C4E8", source: "Chort" }
+2081.9 "--sync--" Ability { id: "BEF8", source: "Chort" }
+2088.2 "Mortifying Flesh" Ability { id: ["BEE5", "BEE6"], source: "Chort" }
+2088.2 "--untargetable--"
+2088.8 "Mortifying Flesh" #Ability { id: "C4E0", source: "Chort" }
+2093.5 "--sync--" Ability { id: "BEE9", source: "Chort" }
+2093.9 "Mortifying Flesh" Ability { id: "BEEC", source: "Chort" }
+2098.7 "--sync--" Ability { id: "BEED", source: "Chort" }
+2099.4 "Mortifying Flesh" Ability { id: "BEEC", source: "Chort" }
+2101.4 "Bodyweight Exorcism" Ability { id: "BEEE", source: "Chort" }
+2102.6 "--targetable--"
+2107.2 "--sync--" Ability { id: "C4F1", source: "Chort" }
+2107.6 "Evil Emission" Ability { id: "BEF5", source: "Chort" }
+2112.7 "--sync--" Ability { id: "BEF6", source: "Chort" }
+2113.3 "Profane Pressure" Ability { id: "BEF7", source: "Chort" }
+2119.4 "Basic Vomit" Ability { id: "C4B9", source: "Chort" }
+2137.2 "--sync--" Ability { id: "BEEF", source: "Chort" }
+2138.2 "Bodyweight Exorcism 1" Ability { id: "BEF2", source: "Chort" }
+2141.2 "Bodyweight Exorcism 2" Ability { id: "BEF2", source: "Chort" }
+2144.3 "Bodyweight Exorcism 3" Ability { id: "BEF2", source: "Chort" }
+2147.3 "Bodyweight Exorcism 4" Ability { id: "BEF2", source: "Chort" }
+2147.4 "--sync--" Ability { id: "BEF1", source: "Chort" }
+2159.4 "--sync--" Ability { id: "BEF4", source: "Chort" }
+2160.2 "Ripples of Gloom" Ability { id: "C4E8", source: "Chort" }
+2165.6 "--sync--" Ability { id: "BEF8", source: "Chort" }
+2171.4 "--sync--" Ability { id: "C4F1", source: "Chort" }
+2171.8 "Evil Emission" Ability { id: "BEF5", source: "Chort" }
+2176.9 "--sync--" Ability { id: "BEF6", source: "Chort" }
+2177.5 "Profane Pressure" Ability { id: "BEF7", source: "Chort" }
+2183.6 "Basic Vomit" Ability { id: "C4B9", source: "Chort" } forcejump "chort-loop"
+
+# ALL ENCOUNTER ABILITIES
+# BEE5 Mortifying Flesh - Boss rolls around arena (1 roll)
+# BEE6 Mortifying Flesh - Boss rolls around arena (2 rolls)
+# BEE9 Mortifying Flesh - Second roll transition
+# BEEC Mortifying Flesh - Roll line AoE
+# BEED Bodyweight Exorcism - Leap back to center
+# BEEE Bodyweight Exorcism - Center slam AoE
+# BEEF Bodyweight Exorcism - Start 4x stack leap sequence
+# BEF0 Bodyweight Exorcism - Leap movement between stacks
+# BEF1 Bodyweight Exorcism - End 4x stack sequence
+# BEF2 Bodyweight Exorcism - Stack damage hit
+# BEF4 Ripples of Gloom - Boss cast (raidwide)
+# BEF5 Evil Emission - Spread damage hit
+# BEF6 Profane Pressure - Boss cast (stack)
+# BEF7 Profane Pressure - Stack damage hit
+# BEF8 --sync--
+# C4B9 Basic Vomit - Conal AoE
+# C4E0 Mortifying Flesh - Initial center roll AoE
+# C4E8 Ripples of Gloom - Raidwide damage hit
+# C4F1 Evil Emission - Boss cast (spread)
+
+
+#~~~~~~~~~#
+# Malphas #
+#~~~~~~~~~#
+
+# The secure test site will be sealed off
+3000.0 "--sync--" SystemLogMessage { id: "7DC", param1: "1585" } window 3000,1
+3006.1 "--sync--" StartsUsing { id: "BF18", source: "Malphas" }
+3011.1 "Rubbish Disposal" Ability { id: "BF18", source: "Malphas" }
+3022.1 "Void Dark" Ability { id: "C489", source: "Malphas" }
+3027.3 "--sync--" Ability { id: "BF24", source: "Malphas" }
+3031.7 "Scrap Meddle" Ability { id: "BF19", source: "Malphas" }
+3032.5 "Goekinesis" Ability { id: "BF25", source: "Malphas" }
+3042.2 "Puppet Strings" Ability { id: "BF1A", source: "Malphas" }
+3043.8 "Metallic Miasma" Ability { id: "BF29", source: "Malphas" }
+3051.7 "Puppet Strings" Ability { id: "BF1A", source: "Malphas" }
+3053.3 "Cast-off Halo" Ability { id: "BF27", source: "Malphas" }
+3062.2 "--sync--" Ability { id: "BF21", source: "Malphas" }
+3063.2 "Gluttonous Wire" Ability { id: "BF22", source: "Malphas" }
+3073.6 "Rubbish Disposal" Ability { id: "BF18", source: "Malphas" }
+
+3076.8 label "malphas-loop"
+3076.8 "--sync--" Ability { id: "BF24", source: "Malphas" }
+3081.5 "Scrap Meddle" Ability { id: "BF19", source: "Malphas" }
+3082.3 "Goekinesis" Ability { id: "BF25", source: "Malphas" }
+3091.0 "Puppet Pair" Ability { id: "BF1B", source: "Malphas" }
+3092.6 "Cast-off Halo + Metallic Miasma" Ability { id: "BF29", source: "Malphas" }
+3098.8 "Void Dark" Ability { id: "C489", source: "Malphas" }
+3107.9 "String Up" Ability { id: "BF23", source: "Malphas" }
+3119.2 "--sync--" Ability { id: "C48B", source: "Malphas" }
+3120.1 "Shadow Play" Ability { id: "C48A", source: "Malphas" }
+3127.4 "Rubbish Disposal" Ability { id: "BF18", source: "Malphas" }
+3133.6 "--sync--" Ability { id: "BF24", source: "Malphas" }
+3138.3 "Scrap Meddle" Ability { id: "BF19", source: "Malphas" }
+3139.1 "Goekinesis" Ability { id: "BF25", source: "Malphas" }
+3156.7 "Puppet Mastery" Ability { id: "BF1D", source: "Malphas" }
+3158.1 "Cast-off Halo + Metallic Miasma" Ability { id: "BF2F", source: "Malphas" }
+3164.5 "Void Dark" Ability { id: "C489", source: "Malphas" }
+3179.6 "Puppet Mastery" Ability { id: "BF1D", source: "Malphas" }
+3181.0 "Cast-off Halo + Metallic Miasma" Ability { id: "BF2F", source: "Malphas" }
+3185.4 "Wrathful Wire" Ability { id: "BF20", source: "Malphas" }
+3192.6 "Void Dark" Ability { id: "C489", source: "Malphas" }
+3199.7 "Rubbish Disposal" Ability { id: "BF18", source: "Malphas" }
+3205.9 "--sync--" Ability { id: "BF24", source: "Malphas" } forcejump "malphas-loop"
+
+# ALL ENCOUNTER ABILITIES
+# BF18 Rubbish Disposal - Raidwide
+# BF19 Scrap Meddle - Summons/repositions puppets
+# BF1A Puppet Strings - Activates one puppet type
+# BF1B Puppet Pair - Activates both puppet types
+# BF1D Puppet Mastery - Rotates and activates all puppets
+# BF20 Wrathful Wire - Spread AoEs
+# BF21 Gluttonous Wire - Boss cast (stack)
+# BF22 Gluttonous Wire - Stack damage hit
+# BF23 String Up - Keep moving check
+# BF24 --sync--
+# BF25 Goekinesis - Puppet placement
+# BF26 Cast-off Halo - Scrap Gargoyle cast (circle AoE)
+# BF27 Cast-off Halo - Damage hit paired with BF26
+# BF28 Metallic Miasma - Scrap Byblos cast (line/cone AoE)
+# BF29 Metallic Miasma - Damage hit paired with BF28
+# BF2A --sync-- (Scrap Gargoyle rotation)
+# BF2B Cast-off Halo - Scrap Gargoyle rotated cast
+# BF2C Cast-off Halo - Damage hit paired with BF2B
+# BF2D --sync-- (Scrap Byblos rotation)
+# BF2E Metallic Miasma - Scrap Byblos rotated cast
+# BF2F Metallic Miasma - Damage hit paired with BF2E
+# C489 Void Dark - Front conal AoE
+# C48A Shadow Play - Tank buster hit
+# C48B Shadow Play - Boss cast (tank buster)

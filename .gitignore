@@ -1,0 +1,11 @@
+# Rust
+/proxy/target/
+/windows/target/
+**/*.rs.bk
+
+# macOS build artifacts & generated IR
+/build/
+/resources/ir/
+/resources/aether-ir.json
+*.app/
+.DS_Store
