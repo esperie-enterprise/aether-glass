@@ -58,7 +58,7 @@ jobs:
           path: build/AetherGlass-macOS-arm64.dmg
 
   build-windows:
-    name: Windows x64 (.zip)
+    name: Windows x64 (.exe Setup + .zip)
     runs-on: windows-latest
     steps:
       - name: Checkout aether-glass
@@ -100,25 +100,58 @@ jobs:
           Compress-Archive -Path dist/* -DestinationPath AetherGlass-Windows-x64.zip -Force
           Get-Item AetherGlass-Windows-x64.zip | Format-Table Name, Length
 
-      - name: Upload Windows Release Artifact
+      - name: Build Windows Setup Wizard (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+            )
+            foreach ($c in $candidates) {
+              if (Test-Path $c) { $iscc = $c; break }
+            }
+          } else {
+            $iscc = $iscc.Source
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $ver = "0.0.0"
+          if ($env:GITHUB_REF -match "^refs/tags/v(.+)$") {
+            $ver = $Matches[1]
+          }
+          & $iscc "/DAppVersion=$ver" "windows\installer.iss"
+          Get-Item AetherGlass-Windows-x64-Setup.exe | Format-Table Name, Length
+
+      - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AetherGlass-Windows-x64
-          path: AetherGlass-Windows-x64.zip
+          path: |
+            AetherGlass-Windows-x64.zip
+            AetherGlass-Windows-x64-Setup.exe
 
   publish-release:
-    name: Publish GitHub Release
+    name: Publish GitHub Release & Update Package Manifests
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout main for package manifest updates
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
         with:
           name: AetherGlass-macOS-arm64
           path: release-assets
 
-      - name: Download Windows artifact
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
           name: AetherGlass-Windows-x64
@@ -126,7 +159,12 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
-        run: sha256sum AetherGlass-macOS-arm64.dmg AetherGlass-Windows-x64.zip > SHA256SUMS.txt
+        run: |
+          sha256sum \
+            AetherGlass-macOS-arm64.dmg \
+            AetherGlass-Windows-x64-Setup.exe \
+            AetherGlass-Windows-x64.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create GitHub Release with direct installers
         env:
@@ -137,25 +175,69 @@ jobs:
           gh release create "$TAG" \
             --repo "$GH_REPO" \
             release-assets/AetherGlass-macOS-arm64.dmg \
+            release-assets/AetherGlass-Windows-x64-Setup.exe \
             release-assets/AetherGlass-Windows-x64.zip \
             release-assets/SHA256SUMS.txt \
             --title "AetherGlass $TAG" \
             --notes "## AetherGlass $TAG — Native Zero-CEF FFXIV Overlays
 
-          ### Direct Installers
-          - **macOS (Apple Silicon):** Download \`AetherGlass-macOS-arm64.dmg\`, open it, and drag **AetherGlass** into **Applications**.
-          - **Windows (x64):** Download \`AetherGlass-Windows-x64.zip\`, extract to a folder (e.g., \`C:\\AetherGlass\\\`), enable ACT OverlayPlugin WSServer on port \`10501\`, and run \`AetherGlass.exe\`.
+          ### Direct Installers & Package Managers
+          - **macOS (Apple Silicon):**
+            - **Homebrew:** \`brew tap esperie-enterprise/aetherglass https://github.com/esperie-enterprise/aether-glass && brew install --cask --no-quarantine aetherglass\`
+            - **One-line install:** \`curl -fsSL https://raw.githubusercontent.com/esperie-enterprise/aether-glass/main/scripts/install.sh | bash\`
+            - **Manual:** Download \`AetherGlass-macOS-arm64.dmg\`, open it, and drag **AetherGlass** into **Applications**.
+          - **Windows (x64):**
+            - **Installer Wizard:** Download and double-click \`AetherGlass-Windows-x64-Setup.exe\` (no admin UAC required, adds Start Menu shortcut & uninstaller).
+            - **Scoop:** \`scoop bucket add aether-glass https://github.com/esperie-enterprise/aether-glass && scoop install aether-glass/aetherglass\`
+            - **One-line PowerShell:** \`irm https://raw.githubusercontent.com/esperie-enterprise/aether-glass/main/scripts/install.ps1 | iex\`
+            - **Portable:** Download \`AetherGlass-Windows-x64.zip\`, extract, and run \`AetherGlass.exe\`.
 
           ### Highlights
-          - **macOS & Windows Zero-CEF Native Overlays** — Raidboss HUD + Native Job-Colored DPS Meter + Native OS TTS + Synthesized PCM Chimes
+          - **macOS & Windows Zero-CEF Native Overlays** — Raidboss HUD + 24-Player Alliance DPS Meter + Native OS TTS + Synthesized PCM Chimes
           - **Zero-Regex O(1) Rust Pre-Filter Proxy** — Drops up to **94.7%** of combat log noise while preserving **100.0%** of boss mechanics
-          - **425+ Pre-Compiled FFXIV Zones (ARR → Dawntrail 7.x)** — Includes bundled custom Dawntrail dungeon/trial/alliance raid triggers from \`cactbot-user/raidboss/\`
+          - **425 Pre-Compiled FFXIV Zones (ARR → Dawntrail 7.5)** — 9,000+ triggers with strategy-augmented callouts across every expansion
           - **Custom Crystal Aetheryte Icon** — macOS \`.icns\` + menu bar crystal + Windows \`.ico\` + System Tray icon
 
           Verify downloads with \`SHA256SUMS.txt\`." || \
           gh release upload "$TAG" \
             --repo "$GH_REPO" \
             release-assets/AetherGlass-macOS-arm64.dmg \
+            release-assets/AetherGlass-Windows-x64-Setup.exe \
             release-assets/AetherGlass-Windows-x64.zip \
             release-assets/SHA256SUMS.txt \
             --clobber
+
+      - name: Auto-update Homebrew Cask & Scoop Bucket manifests
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VER="${TAG#v}"
+          MAC_SHA="$(grep 'AetherGlass-macOS-arm64.dmg' release-assets/SHA256SUMS.txt | awk '{print $1}')"
+          WIN_ZIP_SHA="$(grep 'AetherGlass-Windows-x64.zip' release-assets/SHA256SUMS.txt | awk '{print $1}')"
+
+          python3 - "$VER" "$MAC_SHA" "$WIN_ZIP_SHA" <<'PY'
+          import json, pathlib, re, sys
+          ver, mac_sha, win_sha = sys.argv[1:4]
+
+          cask_path = pathlib.Path("Casks/aetherglass.rb")
+          cask = cask_path.read_text()
+          cask = re.sub(r'version "[^"]+"', f'version "{ver}"', cask, count=1)
+          cask = re.sub(r'sha256 "[^"]+"', f'sha256 "{mac_sha}"', cask, count=1)
+          cask_path.write_text(cask)
+
+          scoop_path = pathlib.Path("bucket/aetherglass.json")
+          scoop = json.loads(scoop_path.read_text())
+          scoop["version"] = ver
+          scoop["architecture"]["64bit"]["url"] = (
+              f"https://github.com/esperie-enterprise/aether-glass/releases/download/v{ver}/AetherGlass-Windows-x64.zip"
+          )
+          scoop["architecture"]["64bit"]["hash"] = win_sha
+          scoop_path.write_text(json.dumps(scoop, indent=2) + "\n")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/aetherglass.rb bucket/aetherglass.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): bump Homebrew Cask & Scoop manifest to v${VER} [skip ci]"
+            git push origin main
+          fi

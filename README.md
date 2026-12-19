@@ -6,8 +6,8 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/esperie-enterprise/aether-glass?style=for-the-badge&color=38BDF8&label=Download)](https://github.com/esperie-enterprise/aether-glass/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-A78BFA?style=for-the-badge)](LICENSE)
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-0EA5E9?style=for-the-badge&logo=apple&logoColor=white)](#-macos-installation-xiv-on-mac--iinact)
-[![Windows](https://img.shields.io/badge/Windows%20x64-Pure%20Rust%20.zip-10B981?style=for-the-badge&logo=windows&logoColor=white)](#-windows-installation-act--overlayplugin-wsserver)
+[![macOS](https://img.shields.io/badge/macOS-Homebrew%20%7C%20.dmg-0EA5E9?style=for-the-badge&logo=apple&logoColor=white)](#-macos-installation-xiv-on-mac--iinact)
+[![Windows](https://img.shields.io/badge/Windows%20x64-Setup.exe%20%7C%20Scoop-10B981?style=for-the-badge&logo=windows&logoColor=white)](#-windows-installation-act--overlayplugin-wsserver)
 [![Release CI](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml/badge.svg)](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml)
 
 **Eliminate Chromium, Electron, and Wine CEF from your Final Fantasy XIV raids forever.**  
@@ -127,19 +127,32 @@ flowchart LR
 
 ### Key Architectural Highlights
 - **v2 Per-Zone Split IR (`425` Zones, ARR → Dawntrail 7.x):** Compiled once from cactbot via [`scripts/compile_cactbot_ir.py`](scripts/compile_cactbot_ir.py). On boot, AetherGlass reads only `ir/index.json` (**43 KB**); individual zone files (`ir/zones/<zoneId>.json`) are lazy-loaded in `< 2 ms` only when you zone into a duty.
-- **Full Coverage (`395/425` Zones 100% Native + Embedded JS):** Static triggers (`2,554`) run with zero JS overhead; stateful mechanics (`5,914`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) only when the exact ability/effect/headmarker ID matches.
+- **Full Coverage (`401/425` Zones 100% Native + Embedded JS):** Static triggers (`2,602`) run with zero JS overhead; stateful mechanics (`6,495`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) only when the exact ability/effect/headmarker ID matches—spanning **9,097 total triggers** with strategy-augmented callouts across every expansion (ARR → Dawntrail 7.5).
 - **100% Backward-Compatible Proxy Endpoints:** Even if you run a custom third-party overlay alongside AetherGlass, the local proxy exposes `/ws` (filtered), `/ws/raw` (unfiltered), `/MiniParse` (Kagerou), `/hud` (native HUD events), `/stats` (live telemetry), and `/cactbot/*` (optional offline static hosting).
 
 ---
 
 ## 🍎 macOS Installation (`XIV on Mac` + `IINACT`)
 
-### Option A: Direct Installer (`.dmg`, Recommended)
+### Option A: Homebrew Cask (Recommended — Auto-Updates + No Gatekeeper Prompt)
+```bash
+brew tap esperie-enterprise/aetherglass https://github.com/esperie-enterprise/aether-glass
+brew install --cask --no-quarantine aetherglass
+```
+To update later: `brew upgrade --cask aetherglass`
+
+### Option B: One-Line Terminal Installer
+Downloads the latest `.dmg`, verifies `SHA256SUMS.txt`, installs to `/Applications`, clears quarantine, and launches automatically:
+```bash
+curl -fsSL https://raw.githubusercontent.com/esperie-enterprise/aether-glass/main/scripts/install.sh | bash
+```
+
+### Option C: Direct `.dmg` Download
 1. Download **`AetherGlass-macOS-arm64.dmg`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
-2. Open the `.dmg` and drag **AetherGlass** into **Applications**. *(Includes bundled arm64 Rust `aether-proxy` + 425+ pre-compiled FFXIV zones + custom Dawntrail triggers.)*
+2. Open the `.dmg` and drag **AetherGlass** into **Applications**. *(Includes bundled arm64 Rust `aether-proxy` + 425 pre-compiled FFXIV zones + strategy-augmented triggers across ARR → Dawntrail 7.5.)*
 3. On first launch, if macOS Gatekeeper prompts for an unsigned open-source app, right-click **AetherGlass.app → Open** (or run `xattr -dr com.apple.quarantine /Applications/AetherGlass.app`).
 
-### Option B: Build From Source
+### Option D: Build From Source
 Requires macOS 13+ with Xcode Command Line Tools (`xcode-select --install`) and Rust (`rustup`):
 ```bash
 git clone https://github.com/esperie-enterprise/aether-glass.git
@@ -152,8 +165,8 @@ make all && make install
 make dmg
 ```
 
-### Bundled Custom Dawntrail Triggers (`cactbot-user/raidboss/`)
-AetherGlass ships with our custom Dawntrail 7.x dungeon, trial, and alliance raid trigger & timeline definitions right inside [`cactbot-user/raidboss/`](cactbot-user/raidboss/) (*the Clyteum*, *Tender Valley*, *San d'Oria: The Second Walk*, *The Merchant's Tale*, *Arkveld / Extreme*, *Necron*, *Zelenia*, *R7N*). They are compiled automatically into every release alongside upstream cactbot—and any personal files in your IINACT `cactbot_user/raidboss/` folder take highest precedence.
+### Bundled Strategy-Augmented Triggers (`cactbot-user/raidboss/`)
+AetherGlass ships with **72 custom `.js`/`.txt` pairs** inside [`cactbot-user/raidboss/`](cactbot-user/raidboss/) augmenting every sparse duty across **ARR → Dawntrail 7.5** (including *The Unmaking / Extreme*, *The Clyteum*, *The Merchant's Tale Advanced*, *Windurst: The Third Walk*, *Hell on Rails*, *Mistwake*, *Arkveld / Extreme*, *Necron*, *Zelenia*, and more) with clear, actionable mechanic coaching. They compile automatically into every release alongside upstream cactbot—and any personal files in your IINACT `cactbot_user/raidboss/` folder take highest precedence.
 
 ### Launch & Reclaim ~1.2 GB of RAM
 1. Verify **IINACT** has OverlayPlugin WSServer running on `127.0.0.1:10501` (IINACT's default).
@@ -169,11 +182,28 @@ AetherGlass ships with our custom Dawntrail 7.x dungeon, trial, and alliance rai
 
 > **Zero WebView2, zero CEF, zero Electron, zero .NET Runtime required.** Just a single native Win32 x64 `AetherGlass.exe` alongside the pre-compiled `ir\` folder.
 
-### Option A: Direct Download (`.zip`, Recommended)
-1. Download **`AetherGlass-Windows-x64.zip`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
-2. Extract to any folder (e.g., `C:\AetherGlass\`) keeping `AetherGlass.exe` and the `ir\` folder together. *(Already includes all 425+ compiled zones + bundled `cactbot-user/` Dawntrail triggers.)*
+### Option A: Windows Installer Wizard (`Setup.exe`, Recommended)
+1. Download **`AetherGlass-Windows-x64-Setup.exe`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
+2. Double-click to install per-user into `%LOCALAPPDATA%\AetherGlass` *(no admin UAC required, adds Start Menu shortcut, optional Desktop/Startup icons, and clean Windows uninstaller)*.
 
-### Option B: Build From Source on Windows
+### Option B: Scoop Package Manager (Auto-Updates)
+```powershell
+scoop bucket add aether-glass https://github.com/esperie-enterprise/aether-glass
+scoop install aether-glass/aetherglass
+```
+To update later: `scoop update aetherglass`
+
+### Option C: One-Line PowerShell Installer
+Downloads the latest portable `.zip`, verifies `SHA256SUMS.txt`, extracts to `%LOCALAPPDATA%\AetherGlass`, creates a Start Menu shortcut, and launches:
+```powershell
+irm https://raw.githubusercontent.com/esperie-enterprise/aether-glass/main/scripts/install.ps1 | iex
+```
+
+### Option D: Direct Portable Download (`.zip`)
+1. Download **`AetherGlass-Windows-x64.zip`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
+2. Extract to any folder (e.g., `C:\AetherGlass\`) keeping `AetherGlass.exe` and the `ir\` folder together. *(Already includes all 425 compiled zones + bundled `cactbot-user/` triggers.)*
+
+### Option E: Build From Source on Windows
 Requires [Rust (`rustup`)](https://rustup.rs/) with the default `x86_64-pc-windows-msvc` toolchain:
 ```powershell
 git clone https://github.com/esperie-enterprise/aether-glass.git
