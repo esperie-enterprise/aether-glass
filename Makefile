@@ -35,7 +35,7 @@ app: $(SWIFT_SOURCES) macos/Info.plist
 		cp macos/Resources/AetherGlass.icns $(APP_BUNDLE)/Contents/Resources/AetherGlass.icns; \
 	fi
 	@if [ -d resources/ir ]; then \
-		rm -rf $(APP_BUNDLE)/Contents/Resources/ir && \
+		rm -rf $(APP_BUNDLE)/Contents/Resources/ir $(APP_BUNDLE)/Contents/Resources/aether-ir.json && \
 		cp -R resources/ir $(APP_BUNDLE)/Contents/Resources/ir; \
 	fi
 	@if [ -d cactbot-user ]; then \

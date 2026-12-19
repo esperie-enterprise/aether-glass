@@ -450,12 +450,23 @@ final class NativeEngine {
     }
 
     func evaluateTimelineTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
-        guard timelineActive, let zone = activeZone, !zone.timelineTriggers.isEmpty else { return }
+        guard timelineActive, let zone = activeZone, !zone.timelineTriggers.isEmpty else {
+            timelineTriggerTimer?.invalidate()
+            timelineTriggerTimer = nil
+            return
+        }
         let elapsed = currentElapsed(nowSecs: nowSecs)
+        if let lastTime = zone.timeline.last?.time, elapsed > lastTime + 5.0 {
+            // Timeline finished — sleep timer to keep idle CPU at 0.0%
+            timelineTriggerTimer?.invalidate()
+            timelineTriggerTimer = nil
+            return
+        }
         for tt in zone.timelineTriggers {
-            for entry in zone.timeline where !entry.isHidden && !entry.label.isEmpty {
+            for entry in zone.timeline {
                 let remaining = entry.time - elapsed
-                if remaining > tt.beforeSeconds || remaining < -0.75 { continue }
+                if remaining > tt.beforeSeconds { break }
+                if remaining < -0.75 || entry.isHidden || entry.label.isEmpty { continue }
                 let range = NSRange(entry.label.startIndex..., in: entry.label)
                 guard tt.regex.firstMatch(in: entry.label, range: range) != nil else { continue }
                 let fireKey = "\(tt.id)@\(Int((entry.time * 10.0).rounded()))"
@@ -479,12 +490,14 @@ final class NativeEngine {
     }
 
     private func ensureTimelineTriggerTimer() {
-        guard timelineTriggerTimer == nil, let zone = activeZone, !zone.timelineTriggers.isEmpty else { return }
-        timelineTriggerTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        guard timelineActive, timelineTriggerTimer == nil, let zone = activeZone, !zone.timelineTriggers.isEmpty else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.evaluateTimelineTriggers()
             }
         }
+        timer.tolerance = 0.05
+        timelineTriggerTimer = timer
     }
 
     func flushPendingJSTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
@@ -517,7 +530,55 @@ final class NativeEngine {
         String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
+    /// Zero-JSONSerialization O(n) UTF-8 extractor for `"rawLine":"..."` on hot LogLine frames.
+    /// Avoids Foundation NSDictionary/NSArray bridging on 99%+ of combat messages.
+    private static func extractFastRawLine(_ jsonText: String) -> String? {
+        guard let keyRange = jsonText.range(of: "\"rawLine\"") else { return nil }
+        let utf8 = jsonText.utf8
+        var idx = keyRange.upperBound
+        while idx < utf8.endIndex && (utf8[idx] == 0x20 || utf8[idx] == 0x09 || utf8[idx] == 0x3A) {
+            idx = utf8.index(after: idx)
+        }
+        guard idx < utf8.endIndex, utf8[idx] == 0x22 else { return nil } // opening '"'
+        let valueStart = utf8.index(after: idx)
+        idx = valueStart
+        var hasEscape = false
+        while idx < utf8.endIndex {
+            let b = utf8[idx]
+            if b == 0x5C { // '\\'
+                hasEscape = true
+                idx = utf8.index(after: idx)
+                if idx < utf8.endIndex {
+                    idx = utf8.index(after: idx)
+                }
+                continue
+            }
+            if b == 0x22 { // closing '"'
+                if !hasEscape {
+                    return String(jsonText[valueStart..<idx])
+                }
+                let quoted = "\"" + jsonText[valueStart..<idx] + "\""
+                if let d = quoted.data(using: .utf8),
+                   let s = try? JSONDecoder().decode(String.self, from: d)
+                {
+                    return s
+                }
+                return nil
+            }
+            idx = utf8.index(after: idx)
+        }
+        return nil
+    }
+
     func processWSMessage(_ jsonText: String) {
+        // Ultra-fast zero-JSONSerialization path for 99%+ combat LogLine messages
+        if jsonText.contains("\"LogLine\"") {
+            if let raw = Self.extractFastRawLine(jsonText) {
+                processRawLine(raw, nowSecs: Date().timeIntervalSince1970)
+                return
+            }
+        }
+
         let isCombatData = jsonText.contains("\"CombatData\"")
         guard jsonText.contains("\"LogLine\"")
             || jsonText.contains("\"ChangeZone\"")

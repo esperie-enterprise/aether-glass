@@ -25,6 +25,7 @@ enum JSTriggerEvalResult {
 /// `JavaScriptCore` (`JSContext`), with real FFXIV Job / Role / Party state synchronization.
 @MainActor
 final class JSCTriggerRunner {
+    private var vm: JSVirtualMachine?
     private var context: JSContext?
     private var compiledCount: Int = 0
     private var lastMe: String = ""
@@ -49,7 +50,11 @@ final class JSCTriggerRunner {
         self.lastRole = role
         self.lastParty = party
 
-        guard !jsSources.isEmpty, let ctx = JSContext() else { return }
+        guard !jsSources.isEmpty,
+              let newVM = JSVirtualMachine(),
+              let ctx = JSContext(virtualMachine: newVM)
+        else { return }
+        self.vm = newVM
         ctx.exceptionHandler = { _, exception in
             if let ex = exception {
                 NSLog("AetherGlass JSC warning: %@", ex.toString() ?? "unknown")
@@ -79,7 +84,11 @@ final class JSCTriggerRunner {
     }
 
     func reset() {
+        if let ctx = context {
+            JSGarbageCollect(ctx.jsGlobalContextRef)
+        }
         context = nil
+        vm = nil
         compiledCount = 0
     }
 
