@@ -405,11 +405,17 @@ final class NativeEngine {
         return timelineElapsed + max(0.0, nowSecs - timelineAnchorWall)
     }
 
+    private static func normalizeZoneKey(_ s: String) -> String {
+        String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
     func processWSMessage(_ jsonText: String) {
+        let isCombatData = jsonText.contains("\"CombatData\"")
         guard jsonText.contains("\"LogLine\"")
             || jsonText.contains("\"ChangeZone\"")
             || jsonText.contains("\"ChangePrimaryPlayer\"")
             || jsonText.contains("\"PartyChanged\"")
+            || (isCombatData && activeZone == nil)
         else {
             return
         }
@@ -422,6 +428,18 @@ final class NativeEngine {
 
         let now = Date().timeIntervalSince1970
         switch type {
+        case "CombatData":
+            // Auto-recover active zone when AetherGlass launches or restarts mid-duty!
+            if activeZone == nil,
+               let enc = obj["Encounter"] as? [String: Any],
+               let rawZoneName = enc["CurrentZoneName"] as? String,
+               !rawZoneName.isEmpty
+            {
+                let key = Self.normalizeZoneKey(rawZoneName)
+                if let match = zoneIndex.values.first(where: { Self.normalizeZoneKey($0.zoneName) == key }) {
+                    handleZoneChange(zoneId: match.zoneId, fallbackName: rawZoneName)
+                }
+            }
         case "ChangeZone":
             if let zid = obj["zoneID"] as? Int {
                 let zname = (obj["zoneName"] as? String) ?? "Zone \(zid)"
@@ -591,7 +609,13 @@ final class NativeEngine {
             guard timelineEntryMatches(entry, code: code, fields: fields, rawLine: rawLine) else { continue }
             let inWindow: Bool
             if !timelineActive {
-                inWindow = (entry.time - entry.windowBefore <= 0.0) || (entry.windowBefore >= 500.0)
+                if entry.jump == 0.0 { continue }
+                let normalStart = (entry.time - entry.windowBefore <= 0.0) || (entry.windowBefore >= 500.0)
+                let midFightAbilityWake = (code == "20" || code == "21" || code == "22")
+                    && !entry.syncIds.isEmpty
+                    && entry.jump == nil
+                    && entry.time > 0.0
+                inWindow = normalStart || midFightAbilityWake
             } else {
                 inWindow = curElapsed >= (entry.time - entry.windowBefore)
                     && curElapsed <= (entry.time + entry.windowAfter)
@@ -685,10 +709,14 @@ final class NativeEngine {
     private func timelineEntryMatches(_ entry: CompiledTimelineEntry, code: String, fields: [String], rawLine: String) -> Bool {
         if let syncType = entry.syncLineType {
             guard syncType == code || (syncType == "21" && code == "22") else { return false }
+            // Never allow an unconstrained syncLineType to match every line of that code
+            if entry.syncIds.isEmpty && entry.syncParam1 == nil {
+                return false
+            }
             if !entry.syncIds.isEmpty {
                 let idIdx: Int
                 switch syncType {
-                case "41": idIdx = 3
+                case "33", "41": idIdx = 3
                 case "26": idIdx = 2
                 case "27": idIdx = 6
                 default: idIdx = 4

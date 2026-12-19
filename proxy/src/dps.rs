@@ -134,7 +134,17 @@ pub fn parse_combat_data(json_text: &str) -> Option<DpsSnapshot> {
             .partial_cmp(&a.dps)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    combatants.truncate(8);
+    if combatants.len() > 24 {
+        let you_extra = combatants
+            .iter()
+            .skip(24)
+            .find(|c| c.name.eq_ignore_ascii_case("YOU"))
+            .cloned();
+        combatants.truncate(24);
+        if let Some(you) = you_extra {
+            combatants[23] = you;
+        }
+    }
 
     Some(DpsSnapshot {
         title,

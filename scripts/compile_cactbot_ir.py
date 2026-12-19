@@ -197,12 +197,19 @@ def parse_timeline_file(txt_path: Path) -> List[Dict[str, Any]]:
             ev_name = m_struct.group(1)
             body = m_struct.group(2)
             sync_line_type = TYPE_TO_ACT_CODE.get(ev_name)
-            m_id = re.search(r"\b(?:id|effectId)\s*:\s*(\[[^\]]+\]|['\"][^'\"]+['\"])", body)
+            m_id = re.search(
+                r"\b(?:id|effectId|command)\s*:\s*(\[[^\]]+\]|['\"][^'\"]+['\"])",
+                body,
+            )
             if m_id:
                 sync_ids = parse_hex_list(m_id.group(1))
             m_p1 = re.search(r"\bparam1\s*:\s*['\"]([0-9A-Fa-f]+)['\"]", body)
             if m_p1:
                 sync_param1 = m_p1.group(1).upper()
+            # Never emit an unconstrained syncLineType (e.g. MapEffect/InCombat without parsed IDs)
+            # that would falsely match every single line of that ACT code!
+            if not sync_ids and not sync_param1:
+                sync_line_type = None
         else:
             m_sync = re.search(r"\bsync\s+/([^/]+)/", rest)
             if m_sync:

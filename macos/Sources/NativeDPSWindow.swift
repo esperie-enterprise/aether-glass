@@ -43,12 +43,17 @@ struct DPSCombatantRow {
     let deaths: Int
 }
 
+private final class DPSFlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 private final class DPSBarRowView: NSView {
     private let fillView = NSView()
     private let jobLabel = NSTextField(labelWithString: "")
     private let nameLabel = NSTextField(labelWithString: "")
     private let statsLabel = NSTextField(labelWithString: "")
     private var fillWidthConstraint: NSLayoutConstraint!
+    private var rowHeightConstraint: NSLayoutConstraint!
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -79,9 +84,10 @@ private final class DPSBarRowView: NSView {
         addSubview(statsLabel)
 
         fillWidthConstraint = fillView.widthAnchor.constraint(equalToConstant: 0)
+        rowHeightConstraint = heightAnchor.constraint(equalToConstant: 22)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 22),
+            rowHeightConstraint,
 
             fillView.topAnchor.constraint(equalTo: topAnchor, constant: 1),
             fillView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
@@ -89,7 +95,7 @@ private final class DPSBarRowView: NSView {
             fillWidthConstraint,
 
             jobLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            jobLabel.widthAnchor.constraint(equalToConstant: 32),
+            jobLabel.widthAnchor.constraint(equalToConstant: 30),
             jobLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             nameLabel.leadingAnchor.constraint(equalTo: jobLabel.trailingAnchor, constant: 2),
@@ -103,7 +109,12 @@ private final class DPSBarRowView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(row: DPSCombatantRow, maxDPS: Double, showHPS: Bool) {
+    func update(row: DPSCombatantRow, maxDPS: Double, showHPS: Bool, rowHeight: CGFloat, fontSize: CGFloat, containerWidth: CGFloat) {
+        rowHeightConstraint.constant = rowHeight
+        jobLabel.font = NSFont.monospacedSystemFont(ofSize: max(8.5, fontSize - 1.0), weight: .bold)
+        nameLabel.font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        statsLabel.font = NSFont.monospacedDigitSystemFont(ofSize: max(9.0, fontSize - 0.5), weight: .semibold)
+
         let j = row.job.isEmpty ? "ADV" : row.job.uppercased()
         jobLabel.stringValue = j
         nameLabel.stringValue = row.name
@@ -118,7 +129,7 @@ private final class DPSBarRowView: NSView {
         }
 
         let frac = maxDPS > 0 ? CGFloat(min(max(row.dps / maxDPS, 0.02), 1.0)) : 0.0
-        let totalW = max(bounds.width - 2, 10)
+        let totalW = max(containerWidth - 2, 10)
         fillWidthConstraint.constant = totalW * frac
         fillView.layer?.backgroundColor = Self.jobColor(j).cgColor
     }
@@ -158,6 +169,8 @@ final class NativeDPSWindowController: NSObject, NSWindowDelegate {
     private let borderLayerView = DPSPassThroughView(frame: .zero)
     private let titleLabel = NSTextField(labelWithString: "AetherGlass DPS · Waiting for combat")
     private let totalLabel = NSTextField(labelWithString: "00:00 · 0 DPS")
+    private let scrollView = NSScrollView()
+    private let scrollDocView = DPSFlippedView()
     private let rowsStack = NSStackView()
     private var rowViews: [DPSBarRowView] = []
 
@@ -227,13 +240,24 @@ final class NativeDPSWindowController: NSObject, NSWindowDelegate {
         headerRow.addArrangedSubview(totalLabel)
         cardView.addSubview(headerRow)
 
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = false
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        cardView.addSubview(scrollView)
+
+        scrollDocView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = scrollDocView
+
         rowsStack.orientation = .vertical
         rowsStack.alignment = .leading
         rowsStack.spacing = 3
         rowsStack.translatesAutoresizingMaskIntoConstraints = false
-        cardView.addSubview(rowsStack)
+        scrollDocView.addSubview(rowsStack)
 
-        for _ in 0..<8 {
+        for _ in 0..<24 {
             let r = DPSBarRowView(frame: .zero)
             r.translatesAutoresizingMaskIntoConstraints = false
             r.isHidden = true
@@ -264,9 +288,19 @@ final class NativeDPSWindowController: NSObject, NSWindowDelegate {
             headerRow.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 10),
             headerRow.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -10),
 
-            rowsStack.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 6),
-            rowsStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 8),
-            rowsStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -8),
+            scrollView.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 6),
+            scrollView.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -6),
+            scrollView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 8),
+            scrollView.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -8),
+
+            scrollDocView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            scrollDocView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            scrollDocView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+
+            rowsStack.topAnchor.constraint(equalTo: scrollDocView.topAnchor),
+            rowsStack.bottomAnchor.constraint(equalTo: scrollDocView.bottomAnchor),
+            rowsStack.leadingAnchor.constraint(equalTo: scrollDocView.leadingAnchor),
+            rowsStack.trailingAnchor.constraint(equalTo: scrollDocView.trailingAnchor),
 
             borderLayerView.topAnchor.constraint(equalTo: root.topAnchor),
             borderLayerView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -352,7 +386,16 @@ final class NativeDPSWindowController: NSObject, NSWindowDelegate {
             }
         }
         parsed.sort { $0.dps > $1.dps }
-        lastRows = Array(parsed.prefix(8))
+        if parsed.count > 24 {
+            let youExtra = parsed.dropFirst(24).first { $0.name.caseInsensitiveCompare("YOU") == .orderedSame }
+            var top24 = Array(parsed.prefix(24))
+            if let you = youExtra {
+                top24[23] = you
+            }
+            lastRows = top24
+        } else {
+            lastRows = parsed
+        }
         render()
     }
 
@@ -391,11 +434,30 @@ final class NativeDPSWindowController: NSObject, NSWindowDelegate {
             cardView.isHidden = false
         }
 
+        let count = rowsToRender.count
+        let (rowH, spacing, fontSz): (CGFloat, CGFloat, CGFloat)
+        if count > 14 {
+            (rowH, spacing, fontSz) = (14.0, 1.5, 9.5)
+        } else if count > 8 {
+            (rowH, spacing, fontSz) = (17.0, 2.0, 10.5)
+        } else {
+            (rowH, spacing, fontSz) = (22.0, 3.0, 11.5)
+        }
+        rowsStack.spacing = spacing
+        let rowWidth = max(panel.frame.width - 16, 120)
+
         let maxDPS = rowsToRender.first?.dps ?? 1.0
         for (idx, rv) in rowViews.enumerated() {
             if idx < rowsToRender.count {
                 rv.isHidden = false
-                rv.update(row: rowsToRender[idx], maxDPS: maxDPS, showHPS: showHPS)
+                rv.update(
+                    row: rowsToRender[idx],
+                    maxDPS: maxDPS,
+                    showHPS: showHPS,
+                    rowHeight: rowH,
+                    fontSize: fontSz,
+                    containerWidth: rowWidth
+                )
             } else {
                 rv.isHidden = true
             }

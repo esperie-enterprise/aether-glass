@@ -541,12 +541,14 @@ impl AetherEngine {
         }
     }
 
-    /// Processes an OverlayPlugin JSON WebSocket message (`LogLine`, `ChangeZone`, `ChangePrimaryPlayer`, `PartyChanged`).
+    /// Processes an OverlayPlugin JSON WebSocket message (`LogLine`, `ChangeZone`, `ChangePrimaryPlayer`, `PartyChanged`, `CombatData`).
     pub fn process_ws_message(&mut self, json_text: &str, now_secs: f64) -> Vec<HudEvent> {
+        let is_combat_data = json_text.contains("\"CombatData\"");
         if !json_text.contains("\"LogLine\"")
             && !json_text.contains("\"ChangeZone\"")
             && !json_text.contains("\"ChangePrimaryPlayer\"")
             && !json_text.contains("\"PartyChanged\"")
+            && !(is_combat_data && self.active_zone.is_none())
         {
             return Vec::new();
         }
@@ -558,6 +560,27 @@ impl AetherEngine {
         };
 
         match msg_type {
+            "CombatData" => {
+                if self.active_zone.is_none() {
+                    if let Some(raw_zname) = val
+                        .get("Encounter")
+                        .and_then(|e| e.get("CurrentZoneName"))
+                        .and_then(Value::as_str)
+                    {
+                        let key = normalize_zone_key(raw_zname);
+                        if !key.is_empty() {
+                            if let Some((&zid, _)) = self
+                                .zone_index
+                                .iter()
+                                .find(|(_, meta)| normalize_zone_key(&meta.zone_name) == key)
+                            {
+                                return self.handle_zone_change(zid, raw_zname);
+                            }
+                        }
+                    }
+                }
+                Vec::new()
+            }
             "ChangeZone" => {
                 if let Some(zid) = val.get("zoneID").and_then(Value::as_u64) {
                     let zname = val
@@ -811,7 +834,16 @@ impl AetherEngine {
                     continue;
                 }
                 let in_window = if !self.timeline_active {
-                    entry.time - entry.window_before <= 0.0 || entry.window_before >= 500.0
+                    if entry.jump == Some(0.0) {
+                        continue;
+                    }
+                    let normal_start =
+                        entry.time - entry.window_before <= 0.0 || entry.window_before >= 500.0;
+                    let mid_fight_ability_wake = matches!(code, "20" | "21" | "22")
+                        && !entry.sync_ids.is_empty()
+                        && entry.jump.is_none()
+                        && entry.time > 0.0;
+                    normal_start || mid_fight_ability_wake
                 } else {
                     cur_elapsed >= (entry.time - entry.window_before)
                         && cur_elapsed <= (entry.time + entry.window_after)
@@ -938,6 +970,13 @@ fn trigger_matches(
     true
 }
 
+fn normalize_zone_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
 fn timeline_entry_matches(
     entry: &CompiledTimelineEntry,
     code: &str,
@@ -949,9 +988,12 @@ fn timeline_entry_matches(
         if !code_matches {
             return false;
         }
+        if entry.sync_ids.is_empty() && entry.sync_param1.is_none() {
+            return false;
+        }
         if !entry.sync_ids.is_empty() {
             let id_idx = match sync_type.as_str() {
-                "41" => 3,
+                "33" | "41" => 3,
                 "26" => 2,
                 "27" => 6,
                 _ => 4,

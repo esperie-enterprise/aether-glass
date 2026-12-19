@@ -916,9 +916,18 @@ pub mod platform {
             let max_dps = rows.first().map(|r| r.dps).unwrap_or(1.0).max(1.0);
             let mut ry = top_y + 24;
             let row_w = w - 16;
-            let row_h = 22;
+            let (row_h, row_gap, font_px) = if rows.len() > 14 {
+                (14, 2, 10)
+            } else if rows.len() > 8 {
+                (17, 2, 11)
+            } else {
+                (22, 3, 12)
+            };
 
-            for c in rows.iter().take(8) {
+            for c in rows.iter().take(24) {
+                if ry + row_h > h - 4 {
+                    break;
+                }
                 fill_rect_alpha(pixels, w, h, 8, ry, row_w, row_h, premul(195, 18, 22, 32));
                 let frac = (c.dps / max_dps).clamp(0.02, 1.0);
                 let fw = ((row_w - 2) as f64 * frac) as i32;
@@ -932,9 +941,9 @@ pub mod platform {
                     format!("{}  {}  CR {}{}", fmt_dps(c.dps), c.dmg_pct, c.crit_pct, death)
                 };
 
-                draw_gdi_text(hdc, pixels, w, h, &left, 14, ry, row_w / 2, row_h, 12, FW_MEDIUM.0 as i32, 0x00FF_FFFF, DT_LEFT.0);
-                draw_gdi_text(hdc, pixels, w, h, &right, row_w / 2, ry, row_w / 2, row_h, 11, FW_SEMIBOLD.0 as i32, 0x00FF_FFFF, DT_RIGHT.0);
-                ry += row_h + 3;
+                draw_gdi_text(hdc, pixels, w, h, &left, 14, ry, row_w / 2, row_h, font_px, FW_MEDIUM.0 as i32, 0x00FF_FFFF, DT_LEFT.0);
+                draw_gdi_text(hdc, pixels, w, h, &right, row_w / 2, ry, row_w / 2, row_h, font_px - 1, FW_SEMIBOLD.0 as i32, 0x00FF_FFFF, DT_RIGHT.0);
+                ry += row_h + row_gap;
             }
         });
     }
