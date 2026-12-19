@@ -1247,33 +1247,53 @@ def compile_timeline_trigger_block(block: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def compile_zone_file(
+def compile_zone_file_multi(
     code_path: Path,
     zone_map: Dict[str, int],
     source_tag: str,
-) -> Optional[Dict[str, Any]]:
+) -> List[Dict[str, Any]]:
     text = code_path.read_text(encoding="utf-8", errors="replace")
 
-    # Resolve zoneId
-    zone_id: Optional[int] = None
-    zone_name = code_path.stem.replace("_", " ").replace("-", " ").title()
+    # Resolve zoneId (single scalar or array of ZoneIds)
+    resolved_zones: List[Tuple[int, str]] = []
+    default_name = code_path.stem.replace("_", " ").replace("-", " ").title()
 
-    m_zid_fallback = re.search(r"\bzoneId\s*:\s*ZoneId\.([A-Za-z0-9_]+)\s*\?\?\s*(\d+)", text)
-    if m_zid_fallback:
-        zone_id = int(m_zid_fallback.group(2))
-        zone_name = re.sub(r"(?<!^)([A-Z])", r" \1", m_zid_fallback.group(1))
+    m_zid_arr = re.search(r"\bzoneId\s*:\s*\[([^\]]+)\]", text, re.S)
+    if m_zid_arr:
+        arr_body = m_zid_arr.group(1)
+        seen_ids: set = set()
+        for m_sym in re.finditer(r"ZoneId\.([A-Za-z0-9_]+)", arr_body):
+            sym = m_sym.group(1)
+            if sym in zone_map:
+                zid = zone_map[sym]
+                if zid not in seen_ids:
+                    seen_ids.add(zid)
+                    zname = re.sub(r"(?<!^)([A-Z])", r" \1", sym).replace("_", " ")
+                    resolved_zones.append((zid, zname))
+        for m_num in re.finditer(r"(?<![A-Za-z0-9_.])(\d+)(?![A-Za-z0-9_])", arr_body):
+            zid = int(m_num.group(1))
+            if zid > 0 and zid not in seen_ids:
+                seen_ids.add(zid)
+                resolved_zones.append((zid, default_name))
     else:
-        m_zid_sym = re.search(r"\bzoneId\s*:\s*ZoneId\.([A-Za-z0-9_]+)", text)
-        if m_zid_sym and m_zid_sym.group(1) in zone_map:
-            zone_id = zone_map[m_zid_sym.group(1)]
-            zone_name = re.sub(r"(?<!^)([A-Z])", r" \1", m_zid_sym.group(1))
+        m_zid_fallback = re.search(r"\bzoneId\s*:\s*ZoneId\.([A-Za-z0-9_]+)\s*\?\?\s*(\d+)", text)
+        if m_zid_fallback:
+            zid = int(m_zid_fallback.group(2))
+            zname = re.sub(r"(?<!^)([A-Z])", r" \1", m_zid_fallback.group(1))
+            resolved_zones.append((zid, zname))
         else:
-            m_zid_num = re.search(r"\bzoneId\s*:\s*(\d+)", text)
-            if m_zid_num:
-                zone_id = int(m_zid_num.group(1))
+            m_zid_sym = re.search(r"\bzoneId\s*:\s*ZoneId\.([A-Za-z0-9_]+)", text)
+            if m_zid_sym and m_zid_sym.group(1) in zone_map:
+                zid = zone_map[m_zid_sym.group(1)]
+                zname = re.sub(r"(?<!^)([A-Z])", r" \1", m_zid_sym.group(1))
+                resolved_zones.append((zid, zname))
+            else:
+                m_zid_num = re.search(r"\bzoneId\s*:\s*(\d+)", text)
+                if m_zid_num:
+                    resolved_zones.append((int(m_zid_num.group(1)), default_name))
 
-    if zone_id is None:
-        return None
+    if not resolved_zones:
+        return []
 
     # Resolve timelineFile
     timeline_entries: List[Dict[str, Any]] = []
@@ -1310,32 +1330,44 @@ def compile_zone_file(
             compiled_tl_triggers.append(ttrig)
 
     if not compiled_triggers and not js_triggers and not compiled_tl_triggers and not timeline_entries:
-        return None
+        return []
 
-    merge_upstream = bool(re.search(r"\bmergeWithUpstream\s*:\s*true\b", text))
+    merge_upstream = bool(re.search(r"\bmergeWithUpstream\s*:\s*true\b", text)) or len(resolved_zones) > 1
     override_tl = bool(re.search(r"\boverrideTimelineFile\s*:\s*true\b", text))
 
-    result: Dict[str, Any] = {
-        "zoneId": zone_id,
-        "zoneName": zone_name,
-        "source": source_tag,
-        "totalTriggers": len(blocks),
-        "compiledTriggers": len(compiled_triggers),
-        "jsTriggerCount": len(js_triggers),
-        "hasComplexTriggers": unsupported_count > 0,
-        "triggers": compiled_triggers,
-        "jsTriggers": js_triggers,
-        "timeline": timeline_entries,
-    }
-    if compiled_tl_triggers:
-        result["timelineTriggers"] = compiled_tl_triggers
-    if js_preamble:
-        result["jsPreamble"] = js_preamble
-    if merge_upstream:
-        result["_mergeWithUpstream"] = True
-    if override_tl:
-        result["_overrideTimelineFile"] = True
-    return result
+    results: List[Dict[str, Any]] = []
+    for zid, zname in resolved_zones:
+        result: Dict[str, Any] = {
+            "zoneId": zid,
+            "zoneName": zname,
+            "source": source_tag,
+            "totalTriggers": len(blocks),
+            "compiledTriggers": len(compiled_triggers),
+            "jsTriggerCount": len(js_triggers),
+            "hasComplexTriggers": unsupported_count > 0,
+            "triggers": list(compiled_triggers),
+            "jsTriggers": list(js_triggers),
+            "timeline": list(timeline_entries),
+        }
+        if compiled_tl_triggers:
+            result["timelineTriggers"] = list(compiled_tl_triggers)
+        if js_preamble:
+            result["jsPreamble"] = js_preamble
+        if merge_upstream:
+            result["_mergeWithUpstream"] = True
+        if override_tl:
+            result["_overrideTimelineFile"] = True
+        results.append(result)
+    return results
+
+
+def compile_zone_file(
+    code_path: Path,
+    zone_map: Dict[str, int],
+    source_tag: str,
+) -> Optional[Dict[str, Any]]:
+    res = compile_zone_file_multi(code_path, zone_map, source_tag)
+    return res[0] if res else None
 
 
 def merge_zone_ir(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
@@ -1462,24 +1494,25 @@ def main() -> int:
             exp_dir = data_root / exp
             if exp_dir.is_dir():
                 for ts_path in sorted(exp_dir.rglob("*.ts")):
-                    z = compile_zone_file(ts_path, zone_map, f"cactbot-{exp}")
-                    if z:
-                        zones_by_id[z["zoneId"]] = z
+                    for z in compile_zone_file_multi(ts_path, zone_map, f"cactbot-{exp}"):
+                        zid = z["zoneId"]
+                        if zid in zones_by_id:
+                            zones_by_id[zid] = merge_zone_ir(zones_by_id[zid], z)
+                        else:
+                            zones_by_id[zid] = {k: v for k, v in z.items() if not k.startswith("_")}
 
     # 2. Scan repository-bundled custom Dawntrail triggers (cactbot-user/raidboss/)
     bundled_dir = Path(args.bundled_user_dir) if args.bundled_user_dir else None
     if bundled_dir and bundled_dir.is_dir():
         for js_path in sorted(bundled_dir.glob("*.js")):
-            z = compile_zone_file(js_path, zone_map, "aether_bundled")
-            if z:
+            for z in compile_zone_file_multi(js_path, zone_map, "aether_bundled"):
                 apply_zone_entry(zones_by_id, z)
 
     # 3. Scan user's local IINACT/ACT cactbot_user/raidboss/ (highest precedence)
     user_dir = Path(args.user_dir) if args.user_dir else None
     if user_dir and user_dir.is_dir():
         for js_path in sorted(user_dir.glob("*.js")):
-            z = compile_zone_file(js_path, zone_map, "cactbot_user")
-            if z:
+            for z in compile_zone_file_multi(js_path, zone_map, "cactbot_user"):
                 apply_zone_entry(zones_by_id, z)
 
     zones_list = sorted(zones_by_id.values(), key=lambda z: z["zoneId"])
