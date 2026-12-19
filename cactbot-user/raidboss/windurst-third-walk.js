@@ -770,7 +770,7 @@ Options.Triggers.push({
       id: 'Windurst Hollow King Celestial Trail Towers',
       type: 'StartsUsing',
       netRegex: { id: 'BFF4', capture: false },
-      suppressSeconds: 2,
+      suppressSeconds: 8,
       condition: (data) => !data.tookTrailTower,
       alertText: 'SOAK A TOWER (1 Player Each)!',
     },

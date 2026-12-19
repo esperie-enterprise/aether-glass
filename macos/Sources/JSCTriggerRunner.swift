@@ -174,61 +174,228 @@ final class JSCTriggerRunner {
         return m
     }
 
-    private static let runtimeShimJS = """
-    var Outputs = {
+    private static let runtimeShimJS = #"""
+    var __BASE_OUTPUTS = {
       dirN: { en: 'North' }, dirNE: { en: 'Northeast' }, dirE: { en: 'East' }, dirSE: { en: 'Southeast' },
       dirS: { en: 'South' }, dirSW: { en: 'Southwest' }, dirW: { en: 'West' }, dirNW: { en: 'Northwest' },
+      dirNNE: { en: 'NNE' }, dirENE: { en: 'ENE' }, dirESE: { en: 'ESE' }, dirSSE: { en: 'SSE' },
+      dirSSW: { en: 'SSW' }, dirWSW: { en: 'WSW' }, dirWNW: { en: 'WNW' }, dirNNW: { en: 'NNW' },
       north: { en: 'North' }, south: { en: 'South' }, east: { en: 'East' }, west: { en: 'West' },
+      northeast: { en: 'Northeast' }, northwest: { en: 'Northwest' }, southeast: { en: 'Southeast' }, southwest: { en: 'Southwest' },
       left: { en: 'Left' }, right: { en: 'Right' }, front: { en: 'Front' }, back: { en: 'Back' },
       in: { en: 'In' }, out: { en: 'Out' }, middle: { en: 'Middle' }, sides: { en: 'Sides' },
-      spread: { en: 'Spread' }, stackOnYou: { en: 'Stack on YOU' },
-      stackOnPlayer: { en: 'Stack on ${player}' },
-      tankBusterOnYou: { en: 'Tank Buster on YOU' },
-      tankBusterOnPlayer: { en: 'Tank Buster on ${player}' },
-      aoe: { en: 'aoe' }, knockback: { en: 'Knockback' }, lookAway: { en: 'Look Away' },
-      getBehind: { en: 'Get Behind' }, awayFromFront: { en: 'Away From Front' },
+      goIntoMiddle: { en: 'Go Into Middle' }, goFront: { en: 'Go Front' },
+      getLeftAndWest: { en: 'Left / West' }, getRightAndEast: { en: 'Right / East' },
+      leftThenRight: { en: 'Left => Right' }, rightThenLeft: { en: 'Right => Left' },
+      inThenOut: { en: 'In => Out' }, outThenIn: { en: 'Out => In' },
+      clockwise: { en: 'Clockwise' }, counterclockwise: { en: 'Counterclockwise' },
+      cardinals: { en: 'Cardinals' }, intercards: { en: 'Intercards' },
+      spread: { en: 'Spread' }, stacks: { en: 'Stacks' }, stackMarker: { en: 'Stack' },
+      stackOnYou: { en: 'Stack on YOU' }, stackOnPlayer: { en: 'Stack on ${player}' },
+      stackPartner: { en: 'Partner Stack' }, stackMiddle: { en: 'Stack Middle' },
+      healerGroups: { en: 'Healer Groups' }, rolePositions: { en: 'Role Positions' },
+      protean: { en: 'Protean' }, spreadThenStack: { en: 'Spread => Stack' }, stackThenSpread: { en: 'Stack => Spread' },
+      tankBuster: { en: 'Tank Buster' }, tankBusters: { en: 'Tank Busters' },
+      tankBusterOnYou: { en: 'Tank Buster on YOU' }, tankBusterOnPlayer: { en: 'Tank Buster on ${player}' },
+      tankBusterCleaves: { en: 'Tank Buster Cleaves' }, tankCleave: { en: 'Tank Cleave' },
+      tankCleaveOnYou: { en: 'Tank Cleave on YOU' }, avoidTankCleave: { en: 'Avoid Tank Cleave' },
+      avoidTankCleaves: { en: 'Avoid Tank Cleaves' }, tankSwap: { en: 'Tank Swap!' }, tetherBusters: { en: 'Tether Busters' },
+      aoe: { en: 'aoe' }, bigAoe: { en: 'big aoe' }, knockback: { en: 'Knockback' }, knockbackOnYou: { en: 'Knockback on YOU' },
+      lookAway: { en: 'Look Away' }, getBehind: { en: 'Get Behind' }, getUnder: { en: 'Get Under' },
+      awayFromFront: { en: 'Away From Front' }, awayFromGroup: { en: 'Away From Group' },
+      outOfMelee: { en: 'Out of Melee' }, outOfHitbox: { en: 'Out of Hitbox' },
+      moveAway: { en: 'Move Away' }, moveAround: { en: 'Keep Moving!' }, drawIn: { en: 'Draw In' },
       stopMoving: { en: 'Stop Moving!' }, stopEverything: { en: 'Stop Everything!' },
+      killAdds: { en: 'Kill Adds' }, getTowers: { en: 'Get Towers' }, baitPuddles: { en: 'Bait Puddles' },
+      breakChains: { en: 'Break Chains' }, getTogether: { en: 'Stack Together' },
+      defamationOnYou: { en: 'Defamation on YOU' }, earthshakerOnYou: { en: 'Earthshaker on YOU' },
+      stunTarget: { en: 'Stun ${name}' }, next: { en: ' => ' }, or: { en: ' / ' },
+      num1: { en: '1' }, num2: { en: '2' }, num3: { en: '3' }, num4: { en: '4' },
+      num5: { en: '5' }, num6: { en: '6' }, num7: { en: '7' }, num8: { en: '8' },
       unknown: { en: '???' }
     };
+    var Outputs = new Proxy(__BASE_OUTPUTS, {
+      get: function(target, prop) {
+        if (prop in target) return target[prop];
+        if (typeof prop === 'symbol') return undefined;
+        return { en: String(prop).replace(/([A-Z])/g, ' $1').trim() };
+      }
+    });
 
     var __TANK_JOBS = { PLD:1, WAR:1, DRK:1, GNB:1, GLA:1, MRD:1 };
     var __HEAL_JOBS = { WHM:1, SCH:1, AST:1, SGE:1, CNJ:1 };
+    var __MELEE_JOBS = { MNK:1, DRG:1, NIN:1, SAM:1, RPR:1, VPR:1, PGL:1, LNC:1, ROG:1 };
+    var __RANGED_JOBS = { BRD:1, MCH:1, DNC:1, ARC:1 };
+    var __CASTER_JOBS = { BLM:1, SMN:1, RDM:1, PCT:1, BLU:1, THM:1, ACN:1 };
 
     var Util = {
-      isTankJob: function(job) { return !!__TANK_JOBS[String(job || '').toUpperCase()]; },
-      isHealerJob: function(job) { return !!__HEAL_JOBS[String(job || '').toUpperCase()]; },
-      isDpsJob: function(job) { return !Util.isTankJob(job) && !Util.isHealerJob(job); }
+      isTankJob: function(j) { return !!__TANK_JOBS[String(j || '').toUpperCase()]; },
+      isHealerJob: function(j) { return !!__HEAL_JOBS[String(j || '').toUpperCase()]; },
+      isMeleeDpsJob: function(j) { return !!__MELEE_JOBS[String(j || '').toUpperCase()]; },
+      isRangedDpsJob: function(j) { return !!__RANGED_JOBS[String(j || '').toUpperCase()]; },
+      isCasterDpsJob: function(j) { return !!__CASTER_JOBS[String(j || '').toUpperCase()]; },
+      isDpsJob: function(j) { return !Util.isTankJob(j) && !Util.isHealerJob(j); },
+      isCombatJob: function() { return true; },
+      canCleanse: function(j) { return Util.isHealerJob(j) || String(j || '').toUpperCase() === 'BRD'; },
+      canStun: function(j) { return Util.isTankJob(j) || Util.isMeleeDpsJob(j); },
+      canSilence: function(j) { return Util.isTankJob(j) || Util.isRangedDpsJob(j); },
+      canFeint: function(j) { return Util.isMeleeDpsJob(j); },
+      canAddle: function(j) { return Util.isCasterDpsJob(j); },
+      jobToJobEnum: function() { return 0; },
+      watchCombatant: function() { return Promise.resolve({ combatants: [] }); },
+      gameLogCodes: { echo: '0038', system: '0039', npc: '0044', seal: '0839' },
+      actorControlType: { fadeOut: '4000000F', barrierUp: '40000010', victory: '40000003' }
+    };
+
+    var __DIR8 = ['dirN', 'dirNE', 'dirE', 'dirSE', 'dirS', 'dirSW', 'dirW', 'dirNW'];
+    var __DIR4 = ['dirN', 'dirE', 'dirS', 'dirW'];
+    var __DIR4I = ['dirNE', 'dirSE', 'dirSW', 'dirNW'];
+    var __DIR16 = ['dirN','dirNNE','dirNE','dirENE','dirE','dirESE','dirSE','dirSSE','dirS','dirSSW','dirSW','dirWSW','dirW','dirWNW','dirNW','dirNNW'];
+    function __xyAngleDir(x, y, cx, cy, count, offset) {
+      var dx = x - cx, dy = y - cy;
+      var rad = Math.atan2(dx, -dy);
+      var idx = Math.round(((rad / (2 * Math.PI)) * count) - (offset || 0));
+      return ((idx % count) + count) % count;
+    }
+    var Directions = {
+      output8Dir: __DIR8,
+      outputCardinalDir: __DIR4,
+      outputIntercardDir: __DIR4I,
+      output16Dir: __DIR16,
+      outputStrings8Dir: { dirN: Outputs.dirN, dirNE: Outputs.dirNE, dirE: Outputs.dirE, dirSE: Outputs.dirSE, dirS: Outputs.dirS, dirSW: Outputs.dirSW, dirW: Outputs.dirW, dirNW: Outputs.dirNW, unknown: Outputs.unknown },
+      outputStringsCardinalDir: { dirN: Outputs.dirN, dirE: Outputs.dirE, dirS: Outputs.dirS, dirW: Outputs.dirW, unknown: Outputs.unknown },
+      outputStringsIntercardDir: { dirNE: Outputs.dirNE, dirSE: Outputs.dirSE, dirSW: Outputs.dirSW, dirNW: Outputs.dirNW, unknown: Outputs.unknown },
+      outputStrings16Dir: { dirN: Outputs.dirN, dirNNE: Outputs.dirNNE, dirNE: Outputs.dirNE, dirENE: Outputs.dirENE, dirE: Outputs.dirE, dirESE: Outputs.dirESE, dirSE: Outputs.dirSE, dirSSE: Outputs.dirSSE, dirS: Outputs.dirS, dirSSW: Outputs.dirSSW, dirSW: Outputs.dirSW, dirWSW: Outputs.dirWSW, dirW: Outputs.dirW, dirWNW: Outputs.dirWNW, dirNW: Outputs.dirNW, dirNNW: Outputs.dirNNW, unknown: Outputs.unknown },
+      outputFrom8DirNum: function(n) { return __DIR8[((n % 8) + 8) % 8] || 'unknown'; },
+      outputFromCardinalNum: function(n) { return __DIR4[((n % 4) + 4) % 4] || 'unknown'; },
+      outputFromIntercardNum: function(n) { return __DIR4I[((n % 4) + 4) % 4] || 'unknown'; },
+      outputFrom16DirNum: function(n) { return __DIR16[((n % 16) + 16) % 16] || 'unknown'; },
+      xyTo8DirNum: function(x, y, cx, cy) { return __xyAngleDir(x, y, cx, cy, 8, 0); },
+      xyTo4DirNum: function(x, y, cx, cy) { return __xyAngleDir(x, y, cx, cy, 4, 0); },
+      xyTo4DirIntercardNum: function(x, y, cx, cy) { return __xyAngleDir(x, y, cx, cy, 4, 0.5); },
+      xyTo16DirNum: function(x, y, cx, cy) { return __xyAngleDir(x, y, cx, cy, 16, 0); },
+      xyTo8DirOutput: function(x, y, cx, cy) { return Directions.outputFrom8DirNum(Directions.xyTo8DirNum(x, y, cx, cy)); },
+      xyToCardinalDirOutput: function(x, y, cx, cy) { return Directions.outputFromCardinalNum(Directions.xyTo4DirNum(x, y, cx, cy)); },
+      xyToIntercardDirOutput: function(x, y, cx, cy) { return Directions.outputFromIntercardNum(Directions.xyTo4DirIntercardNum(x, y, cx, cy)); },
+      hdgTo8DirNum: function(h) { return (Math.round(4 - (4 * h / Math.PI)) % 8 + 8) % 8; },
+      hdgTo4DirNum: function(h) { return (Math.round(2 - (2 * h / Math.PI)) % 4 + 4) % 4; },
+      hdgTo16DirNum: function(h) { return (Math.round(8 - (8 * h / Math.PI)) % 16 + 16) % 16; },
+      addedCombatantPosTo8Dir: function(m, cx, cy) { return Directions.xyTo8DirNum(parseFloat(m.x), parseFloat(m.y), cx, cy); },
+      addedCombatantPosTo8DirOutput: function(m, cx, cy) { return Directions.xyTo8DirOutput(parseFloat(m.x), parseFloat(m.y), cx, cy); },
+      combatantStatePosTo8Dir: function(c, cx, cy) { return Directions.xyTo8DirNum(c.PosX, c.PosY, cx, cy); },
+      combatantStatePosTo8DirOutput: function(c, cx, cy) { return Directions.xyTo8DirOutput(c.PosX, c.PosY, cx, cy); },
+      combatantStateHdgTo8Dir: function(c) { return Directions.hdgTo8DirNum(c.Heading); },
+      compareDirectionOutput: function(a, b) { return __DIR8.indexOf(a) - __DIR8.indexOf(b); }
     };
 
     var Conditions = {
       targetIsYou: function() { return function(data, matches) { return !!(data && data.me && matches && matches.target === data.me); }; },
+      targetIsNotYou: function() { return function(data, matches) { return !(data && data.me && matches && matches.target === data.me); }; },
       caresAboutAOE: function() { return function() { return true; }; },
       caresAboutPhysical: function() { return function() { return true; }; },
       caresAboutMagical: function() { return function() { return true; }; },
-      caresAboutTankBuster: function() { return function(data, matches) { return data.role === 'tank' || data.role === 'healer' || (matches && matches.target === data.me); }; }
+      caresAboutTankBuster: function() { return function(data, matches) { return data.role === 'tank' || data.role === 'healer' || (matches && matches.target === data.me); }; },
+      not: function(fn) { return function(d, m) { return !fn(d, m); }; }
     };
 
-    var Responses = {
-      aoe: function(sev) { return function() { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = 'aoe'; return o; }; },
-      bigAoe: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'big aoe'; return o; }; },
+    function __mkResp(defaultSev, txt) {
+      return function(sev) { return function() { var k = (sev || defaultSev) + 'Text'; var o = {}; o[k] = txt; return o; }; };
+    }
+    var __BASE_RESPONSES = {
+      aoe: __mkResp('info', 'aoe'),
+      bigAoe: __mkResp('alert', 'big aoe'),
+      bleedAoe: __mkResp('info', 'aoe + bleed'),
+      hpTo1Aoe: __mkResp('alert', 'HP to 1 aoe — Heal!'),
       tankBuster: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Tank Buster on YOU' : ('Tank Buster on ' + ((m && m.target) || 'Tank')); return o; }; },
-      tankBusterSwap: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; if (d.role === 'tank') { o[k] = (m && m.target === d.me) ? 'Tank Swap (You)' : 'Provoke / Tank Swap!'; } else { o[k] = 'Tank Buster'; } return o; }; },
-      stackMarkerOn: function(sev) { return function(d, m) { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Stack on YOU' : ('Stack on ' + ((m && m.target) || '')); return o; }; },
-      spread: function(sev) { return function() { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = 'Spread'; return o; }; },
-      lookAway: function(sev) { return function() { var k = (sev || 'alarm') + 'Text'; var o = {}; o[k] = 'Look Away'; return o; }; },
-      knockback: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Knockback'; return o; }; },
-      awayFromFront: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Away From Front'; return o; }; },
-      getBehind: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Get Behind'; return o; }; },
-      getIn: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Get In'; return o; }; },
-      getOut: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Get Out'; return o; }; },
-      stopEverything: function(sev) { return function() { var k = (sev || 'alarm') + 'Text'; var o = {}; o[k] = 'Stop Everything!'; return o; }; },
-      stopMoving: function(sev) { return function() { var k = (sev || 'alarm') + 'Text'; var o = {}; o[k] = 'Stop Moving!'; return o; }; },
-      killAdds: function(sev) { return function() { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = 'Kill Adds'; return o; }; },
-      interruptIfPossible: function(sev) { return function() { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = 'Interrupt'; return o; }; }
+      miniBuster: function(sev) { return function(d, m) { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Mini Buster on YOU' : 'Mini Buster'; return o; }; },
+      sharedTankBuster: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Shared Tank Buster on YOU' : (d.role === 'tank' ? 'Stack with Tank!' : 'Shared Tank Buster — Move Away'); return o; }; },
+      tankBusterSwap: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (d.role === 'tank') ? ((m && m.target === d.me) ? 'Tank Swap (You)' : 'Provoke / Tank Swap!') : 'Tank Buster'; return o; }; },
+      tankCleave: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Tank Cleave on YOU' : 'Avoid Tank Cleave'; return o; }; },
+      stackMarker: __mkResp('info', 'Stack'),
+      stackMarkerOn: function(sev) { return function(d, m) { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Stack on YOU' : ('Stack on ' + ((m && m.target) || 'Party')); return o; }; },
+      doritoStack: __mkResp('alert', 'Stack Together!'),
+      stackMiddle: __mkResp('info', 'Stack Middle'),
+      stackPartner: __mkResp('info', 'Partner Stack'),
+      stackInTower: __mkResp('alert', 'Stack in Tower'),
+      healerGroups: __mkResp('info', 'Healer Groups'),
+      rolePositions: __mkResp('info', 'Role Positions'),
+      protean: __mkResp('info', 'Protean'),
+      spread: __mkResp('info', 'Spread'),
+      spreadThenStack: __mkResp('alert', 'Spread => Stack'),
+      stackThenSpread: __mkResp('alert', 'Stack => Spread'),
+      earthshaker: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Earthshaker on YOU' : 'Avoid Earthshaker'; return o; }; },
+      meteorOnYou: __mkResp('alarm', 'Meteor on YOU'),
+      preyOn: function(sev) { return function(d, m) { var k = (sev || 'info') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Prey on YOU' : ('Prey on ' + ((m && m.target) || '')); return o; }; },
+      lookAway: __mkResp('alarm', 'Look Away!'),
+      lookAwayFromSource: __mkResp('alarm', 'Look Away!'),
+      lookAwayFromTarget: __mkResp('alarm', 'Look Away!'),
+      lookTowards: __mkResp('alarm', 'Look Towards Boss!'),
+      knockback: __mkResp('alert', 'Knockback'),
+      knockbackOn: function(sev) { return function(d, m) { var k = (sev || 'alert') + 'Text'; var o = {}; o[k] = (m && m.target === d.me) ? 'Knockback on YOU' : 'Knockback'; return o; }; },
+      drawIn: __mkResp('alert', 'Draw In'),
+      awayFromFront: __mkResp('alert', 'Away From Front'),
+      awayFrom: __mkResp('alert', 'Move Away'),
+      getBehind: __mkResp('alert', 'Get Behind'),
+      getUnder: __mkResp('info', 'Get Under'),
+      getIn: __mkResp('alert', 'Get In'),
+      getOut: __mkResp('alert', 'Get Out'),
+      outOfMelee: __mkResp('alert', 'Out of Melee'),
+      getInThenOut: __mkResp('alert', 'In => Out'),
+      getOutThenIn: __mkResp('alert', 'Out => In'),
+      getBackThenFront: __mkResp('alert', 'Back => Front'),
+      getFrontThenBack: __mkResp('alert', 'Front => Back'),
+      getSidesThenFrontBack: __mkResp('alert', 'Sides => Front/Back'),
+      getFrontBackThenSides: __mkResp('alert', 'Front/Back => Sides'),
+      getMiddle: __mkResp('info', 'Go Middle'),
+      goMiddle: __mkResp('info', 'Go Middle'),
+      goLeft: __mkResp('alert', 'Go Left'),
+      goRight: __mkResp('alert', 'Go Right'),
+      goRightThenLeft: __mkResp('alert', 'Go Right => Left'),
+      goLeftThenRight: __mkResp('alert', 'Go Left => Right'),
+      goFront: __mkResp('alert', 'Go Front'),
+      goBack: __mkResp('alert', 'Go Back'),
+      goFrontBack: __mkResp('alert', 'Go Front / Back'),
+      goSides: __mkResp('alert', 'Go Sides'),
+      goFrontOrSides: __mkResp('alert', 'Go Front or Sides'),
+      goWest: __mkResp('alert', 'Go West'),
+      goEast: __mkResp('alert', 'Go East'),
+      getIntercards: __mkResp('info', 'Intercards'),
+      getTowers: __mkResp('alert', 'Get Towers!'),
+      moveAway: __mkResp('info', 'Move Away'),
+      moveAround: __mkResp('alarm', 'Keep Moving!'),
+      stopEverything: __mkResp('alarm', 'Stop Everything!'),
+      stopMoving: __mkResp('alarm', 'Stop Moving!'),
+      breakChains: __mkResp('alert', 'Break Chains!'),
+      getTogether: __mkResp('info', 'Stack Together'),
+      killAdds: __mkResp('info', 'Kill Adds'),
+      killExtraAdd: __mkResp('info', 'Kill Add'),
+      interrupt: __mkResp('alert', 'Interrupt!'),
+      interruptIfPossible: __mkResp('alert', 'Interrupt!'),
+      stun: __mkResp('alert', 'Stun!'),
+      stunIfPossible: __mkResp('alert', 'Stun!'),
+      stunOrInterruptIfPossible: __mkResp('alert', 'Stun / Interrupt!'),
+      sleep: __mkResp('info', 'Sleep Add'),
+      wakeUp: __mkResp('alarm', 'Wake Up!'),
+      effectOn: __mkResp('info', 'Effect'),
+      abilityOn: __mkResp('info', 'Ability')
     };
+    var Responses = new Proxy(__BASE_RESPONSES, {
+      get: function(target, prop) {
+        if (prop in target) return target[prop];
+        if (typeof prop === 'symbol') return undefined;
+        var label = String(prop).replace(/([A-Z])/g, ' $1').trim();
+        return __mkResp('info', label);
+      }
+    });
+
+    var NetRegexes = new Proxy({}, { get: function() { return function(o) { return o || {}; }; } });
+    function callOverlayHandler() { return Promise.resolve({ combatants: [] }); }
 
     var __aetherData = {};
     var __partyState = { me: '', job: 'ADV', role: 'dps', members: [] };
+    var __aetherInitData = null;
+    var __aetherSuppressUntil = {};
+    var __aetherLastEmit = {};
 
     function __aetherMakePartyObj(members) {
       var byName = {};
@@ -260,12 +427,15 @@ final class JSCTriggerRunner {
     }
 
     function __aetherResetData() {
-      __aetherData = {
+      __aetherSuppressUntil = {};
+      __aetherLastEmit = {};
+      var initObj = (typeof __aetherInitData === 'function') ? (__aetherInitData() || {}) : {};
+      __aetherData = Object.assign({}, initObj, {
         me: __partyState.me,
         job: __partyState.job,
         role: __partyState.role,
         party: __aetherMakePartyObj(__partyState.members)
-      };
+      });
     }
 
     function __aetherSyncParty(me, job, role, members) {
@@ -302,9 +472,17 @@ final class JSCTriggerRunner {
     function __aetherRunTrigger(idx, matches) {
       var trig = __aetherTrigs[idx];
       if (!trig) return null;
+      var nowMs = Date.now();
+      var supSec = (typeof trig.suppressSeconds === 'function') ? Number(trig.suppressSeconds(__aetherData, matches) || 0) : Number(trig.suppressSeconds || 0);
+      if (supSec > 0 && __aetherSuppressUntil[idx] && nowMs < __aetherSuppressUntil[idx]) {
+        return null;
+      }
       var output = __aetherBuildOutput(trig.outputStrings);
       if (typeof trig.condition === 'function') {
         if (!trig.condition(__aetherData, matches)) return null;
+      }
+      if (supSec > 0) {
+        __aetherSuppressUntil[idx] = nowMs + supSec * 1000;
       }
       if (typeof trig.preRun === 'function') {
         trig.preRun(__aetherData, matches, output);
@@ -335,6 +513,11 @@ final class JSCTriggerRunner {
         trig.run(__aetherData, matches, output);
       }
       if (!text) return null;
+      var emitKey = (trig.id || ('jsc-' + idx)) + '|' + String(text);
+      if (__aetherLastEmit[emitKey] && (nowMs - __aetherLastEmit[emitKey]) < 350) {
+        return null;
+      }
+      __aetherLastEmit[emitKey] = nowMs;
       var dur = (typeof trig.durationSeconds === 'function') ? trig.durationSeconds(__aetherData, matches) : (trig.durationSeconds || 4.0);
       var delay = (typeof trig.delaySeconds === 'function') ? trig.delaySeconds(__aetherData, matches) : (trig.delaySeconds || 0.0);
       return {
@@ -346,5 +529,5 @@ final class JSCTriggerRunner {
         delay: Number(delay) || 0.0
       };
     }
-    """
+    """#
 }

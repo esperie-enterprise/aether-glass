@@ -71,6 +71,33 @@ RESPONSES_MAP: Dict[str, Tuple[str, str]] = {
     "preyOn": ("info", "Prey"),
     "meteors": ("alert", "Meteors"),
     "wakeUp": ("alarm", "Wake Up!"),
+    "goRightThenLeft": ("alert", "Go Right => Left"),
+    "goLeftThenRight": ("alert", "Go Left => Right"),
+    "getTowers": ("alert", "Get Towers!"),
+    "goFrontBack": ("alert", "Go Front / Back"),
+    "healerGroups": ("info", "Healer Groups"),
+    "sharedTankBuster": ("alert", "Shared Tank Buster"),
+    "getBackThenFront": ("alert", "Back => Front"),
+    "getFrontThenBack": ("alert", "Front => Back"),
+    "getSidesThenFrontBack": ("alert", "Sides => Front/Back"),
+    "getFrontBackThenSides": ("alert", "Front/Back => Sides"),
+    "getIntercards": ("info", "Intercards"),
+    "protean": ("info", "Protean"),
+    "rolePositions": ("info", "Role Positions"),
+    "hpTo1Aoe": ("alert", "HP to 1 AOE — Heal!"),
+    "drawIn": ("alert", "Draw In"),
+    "interrupt": ("alert", "Interrupt!"),
+    "stun": ("alert", "Stun!"),
+    "stunOrInterruptIfPossible": ("alert", "Stun / Interrupt!"),
+    "lookAwayFromSource": ("alarm", "Look Away!"),
+    "lookAwayFromTarget": ("alarm", "Look Away!"),
+    "earthshaker": ("alert", "Earthshaker"),
+    "meteorOnYou": ("alarm", "Meteor on YOU"),
+    "stackPartner": ("info", "Partner Stack"),
+    "stackInTower": ("alert", "Stack in Tower"),
+    "awayFrom": ("alert", "Move Away"),
+    "goMiddle": ("info", "Go Middle"),
+    "stackMarker": ("info", "Stack"),
 }
 
 TYPE_TO_ACT_CODE = {
@@ -334,9 +361,528 @@ def extract_trigger_objects(source_text: str) -> List[str]:
     return objs
 
 
-def extract_const_hex_symbols(source_text: str) -> Dict[str, List[str]]:
-    """Extracts top-level `const foo = 'ABCD'`, `const bar = ['A1','B2']`, and object key maps."""
+def strip_typescript(code: str) -> str:
+    """
+    Pure-Python TypeScript-to-ES6 stripper tailored to cactbot raidboss `.ts` files.
+    Preserves strings, template literals, regex literals, and comments while removing:
+      - `import ...` statements
+      - `interface ... { ... }` and `type ... = ...;` declarations
+      - `export ` / `export default ` modifiers
+      - `as const` and `as <Type>` assertions
+      - Postfix non-null assertions (`expr!`) without touching `!=`, `!==`, or prefix `!expr`
+      - Variable/parameter/return type annotations (`const x: T =`, `(a: T, b?: U): R =>`)
+      - Generic call arguments (`new Set<T>()`, `new Map<K, V>()`, `Array<T>()`)
+    """
+    # 1. Strip import lines/blocks (top-level)
+    code = re.sub(r"(?m)^\s*import\s+[\s\S]*?\bfrom\s+['\"][^'\"]+['\"]\s*;?\s*$", "", code)
+    code = re.sub(r"(?m)^\s*import\s+['\"][^'\"]+['\"]\s*;?\s*$", "", code)
+
+    # 2. Remove `export interface ... { ... }`, `export type ... = ...;`, and convert TS `enum` -> JS object
+    out_parts: List[str] = []
+    i = 0
+    n = len(code)
+
+    def skip_balanced(src: str, pos: int, open_ch: str, close_ch: str) -> int:
+        depth = 0
+        s_len = len(src)
+        in_s: Optional[str] = None
+        while pos < s_len:
+            c = src[pos]
+            if in_s:
+                if c == "\\":
+                    pos += 2
+                    continue
+                if c == in_s:
+                    in_s = None
+                pos += 1
+                continue
+            if c == "/" and pos + 1 < s_len and src[pos + 1] == "/":
+                nl = src.find("\n", pos)
+                pos = s_len if nl == -1 else nl + 1
+                continue
+            if c == "/" and pos + 1 < s_len and src[pos + 1] == "*":
+                end = src.find("*/", pos + 2)
+                pos = s_len if end == -1 else end + 2
+                continue
+            if c in ("'", '"', "`"):
+                in_s = c
+                pos += 1
+                continue
+            if c == open_ch:
+                depth += 1
+            elif c == close_ch:
+                depth -= 1
+                if depth == 0:
+                    return pos + 1
+            pos += 1
+        return pos
+
+    def convert_enum_body(enum_name: str, body: str) -> str:
+        # Convert TS enum to sequential assignments so self-referencing members (e.g. `B = Foo.A | 1`) work!
+        body = re.sub(r"//[^\n]*", "", body)
+        body = re.sub(r"/\*[\s\S]*?\*/", "", body)
+        stmts: List[str] = [f"var {enum_name} = {{}};"]
+        next_num = 0
+        for item in body.split(","):
+            it = item.strip()
+            if not it:
+                continue
+            if "=" in it:
+                k, v = it.split("=", 1)
+                k, v = k.strip(), v.strip()
+                stmts.append(f"{enum_name}.{k} = {v};")
+                try:
+                    next_num = int(v.replace("_", ""), 0) + 1
+                except ValueError:
+                    pass
+            else:
+                stmts.append(f"{enum_name}.{it} = {next_num};")
+                next_num += 1
+        return " ".join(stmts)
+
+    while i < n:
+        m_enum = re.match(r"(?:export\s+)?(?:const\s+)?enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", code[i:])
+        if m_enum and (i == 0 or code[i - 1] in "\n\r; "):
+            brace_pos = i + m_enum.end() - 1
+            end_pos = skip_balanced(code, brace_pos, "{", "}")
+            enum_body = code[brace_pos + 1 : end_pos - 1]
+            out_parts.append(convert_enum_body(m_enum.group(1), enum_body))
+            i = end_pos
+            continue
+        m_iface = re.match(r"(?:export\s+)?interface\s+[A-Za-z_][A-Za-z0-9_]*[^{]*\{", code[i:])
+        if m_iface and (i == 0 or code[i - 1] in "\n\r; "):
+            brace_pos = i + m_iface.end() - 1
+            i = skip_balanced(code, brace_pos, "{", "}")
+            continue
+        m_type = re.match(r"(?:export\s+)?type\s+[A-Za-z_][A-Za-z0-9_]*(?:\s*<[^>]*>)?\s*=", code[i:])
+        if m_type and (i == 0 or code[i - 1] in "\n\r; "):
+            pos = i + m_type.end()
+            depth = 0
+            in_s: Optional[str] = None
+            while pos < n:
+                c = code[pos]
+                if in_s:
+                    if c == "\\":
+                        pos += 2
+                        continue
+                    if c == in_s:
+                        in_s = None
+                    pos += 1
+                    continue
+                if c in ("'", '"', "`"):
+                    in_s = c
+                    pos += 1
+                    continue
+                if c in "{[(<":
+                    depth += 1
+                elif c in "}])>":
+                    if depth > 0:
+                        depth -= 1
+                elif c == ";" and depth == 0:
+                    pos += 1
+                    break
+                pos += 1
+            i = pos
+            continue
+        out_parts.append(code[i])
+        i += 1
+    code = "".join(out_parts)
+
+    # 3. Token-aware pass: protect strings, regexes, and comments, transform only code segments
+    segments: List[Tuple[bool, str]] = []  # (is_code, text)
+    i = 0
+    n = len(code)
+    buf: List[str] = []
+    prev_non_ws = ""
+
+    def flush_code() -> None:
+        if buf:
+            segments.append((True, "".join(buf)))
+            buf.clear()
+
+    while i < n:
+        c = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        # Line comment
+        if c == "/" and nxt == "/":
+            flush_code()
+            nl = code.find("\n", i)
+            end = n if nl == -1 else nl
+            segments.append((False, code[i:end]))
+            i = end
+            continue
+        # Block comment
+        if c == "/" and nxt == "*":
+            flush_code()
+            end = code.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            segments.append((False, code[i:end]))
+            i = end
+            continue
+        # String or template literal
+        if c in ("'", '"', "`"):
+            flush_code()
+            quote = c
+            j = i + 1
+            while j < n:
+                ch = code[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == quote:
+                    j += 1
+                    break
+                j += 1
+            lit = code[i:j]
+            if quote == "`" and "${" in lit:
+                # Strip TypeScript non-null `!` inside template literal `${...}` interpolations
+                lit = re.sub(
+                    r"\$\{([^}]+)\}",
+                    lambda m: "${" + re.sub(r"([A-Za-z0-9_$\)\]])!(?!=)", r"\1", m.group(1)) + "}",
+                    lit,
+                )
+            segments.append((False, lit))
+            prev_non_ws = quote
+            i = j
+            continue
+        # Regex literal heuristic: `/` after operator/punctuation/return/sync
+        if c == "/" and prev_non_ws in ("", "(", "[", "{", ",", ":", ";", "=", "!", "?", "&", "|", "+", "-", "*", "%", "\n"):
+            flush_code()
+            j = i + 1
+            in_class = False
+            while j < n:
+                ch = code[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == "[":
+                    in_class = True
+                elif ch == "]":
+                    in_class = False
+                elif ch == "/" and not in_class:
+                    j += 1
+                    while j < n and code[j].isalpha():
+                        j += 1
+                    break
+                elif ch == "\n":
+                    break
+                j += 1
+            segments.append((False, code[i:j]))
+            prev_non_ws = "/"
+            i = j
+            continue
+
+        buf.append(c)
+        if not c.isspace():
+            prev_non_ws = c
+        i += 1
+    flush_code()
+
+    # Reassemble with placeholder tokens for non-code segments so regexes operate safely across code!
+    placeholders: List[str] = []
+    code_only_parts: List[str] = []
+    for is_code, seg in segments:
+        if is_code:
+            code_only_parts.append(seg)
+        else:
+            idx = len(placeholders)
+            placeholders.append(seg)
+            code_only_parts.append(f"__AETH_TOK_{idx}__")
+    s = "".join(code_only_parts)
+
+    # 4. Strip `export ` prefix on declarations
+    s = re.sub(r"\bexport\s+(?=(?:const|let|var|function|async)\b)", "", s)
+
+    # 5. Strip `as const` and `as <Type>` assertions
+    s = re.sub(r"\bas\s+const\b", "", s)
+    # Strip `as Record<...>` / `as keyof typeof X` / `as SomeType[]` / `as (A | B)`
+    s = re.sub(
+        r"\bas\s+(?:readonly\s+)?(?:keyof\s+typeof\s+[A-Za-z0-9_$.]+|[A-Za-z_][A-Za-z0-9_$.]*(?:\s*<[^;{}()]*>)?(?:\s*\[\s*\])*|\([^)]*\)(?:\s*\[\s*\])*)",
+        "",
+        s,
+    )
+    # Repeat once for chained `as unknown as Foo`
+    s = re.sub(
+        r"\bas\s+(?:readonly\s+)?(?:keyof\s+typeof\s+[A-Za-z0-9_$.]+|[A-Za-z_][A-Za-z0-9_$.]*(?:\s*<[^;{}()]*>)?(?:\s*\[\s*\])*)",
+        "",
+        s,
+    )
+
+    # 6. Strip generic type args on calls and generic arrow functions:
+    #    `new Set<string>(` / `Array<number>(` / `const fn = <T extends Foo>(x) =>`
+    s = re.sub(
+        r"\b(new\s+[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*)\s*<[^;<>{}()]+?>\s*\(",
+        r"\1(",
+        s,
+    )
+    s = re.sub(r"(=\s*(?:async\s+)?)<[A-Za-z_][^;<>{}()]*>\s*\(", r"\1(", s)
+
+    # 7. Strip type annotations on `const`/`let`/`var` declarations:
+    #    e.g. `const foo: Record<string, { prox: 'close' | 'far'; dir: Dir }> =`
+    def strip_var_types(text: str) -> str:
+        res: List[str] = []
+        pos = 0
+        t_len = len(text)
+        pat = re.compile(
+            r"\b(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*|\[[^\]]*\]|\{[^}]*\})\s*:"
+        )
+        while pos < t_len:
+            m = pat.search(text, pos)
+            if not m:
+                res.append(text[pos:])
+                break
+            res.append(text[pos : m.start()])
+            res.append(f"{m.group(1)} {m.group(2)}")
+            # Scan forward across balanced brackets/angles/braces until `=` or `;` or `\n` at depth 0
+            scan = m.end()
+            d_brace = d_brack = d_paren = d_angle = 0
+            while scan < t_len:
+                ch = text[scan]
+                if ch == "{":
+                    d_brace += 1
+                elif ch == "}":
+                    if d_brace > 0:
+                        d_brace -= 1
+                elif ch == "[":
+                    d_brack += 1
+                elif ch == "]":
+                    if d_brack > 0:
+                        d_brack -= 1
+                elif ch == "(":
+                    d_paren += 1
+                elif ch == ")":
+                    if d_paren > 0:
+                        d_paren -= 1
+                elif ch == "<":
+                    d_angle += 1
+                elif ch == ">":
+                    # Ignore `=>` inside function type annotations
+                    if scan > 0 and text[scan - 1] == "=":
+                        pass
+                    elif d_angle > 0:
+                        d_angle -= 1
+                elif d_brace == 0 and d_brack == 0 and d_paren == 0 and d_angle == 0:
+                    if ch == "=" and (scan + 1 >= t_len or text[scan + 1] != ">"):
+                        res.append(" ")
+                        break
+                    if ch == ";":
+                        break
+                scan += 1
+            pos = scan
+        return "".join(res)
+
+    s = strip_var_types(s)
+
+    # 8. Strip parameter & return types on arrow functions and `function foo(...)`
+    def strip_fn_params(params_str: str) -> str:
+        # Split top-level commas, strip `: Type` on each param (preserving default `= val`)
+        parts: List[str] = []
+        cur: List[str] = []
+        depth = 0
+        for ch in params_str:
+            if ch in "([{<":
+                depth += 1
+            elif ch in ")]}>":
+                if depth > 0:
+                    depth -= 1
+            if ch == "," and depth == 0:
+                parts.append("".join(cur))
+                cur.clear()
+            else:
+                cur.append(ch)
+        if cur:
+            parts.append("".join(cur))
+        cleaned: List[str] = []
+        for p in parts:
+            ps = p.strip()
+            if not ps:
+                continue
+            # Parameter like `data: Data`, `matches?: NetMatches['Ability']`, `x = 1`, `{ a, b }: Obj`
+            m_p = re.match(r"^(\.\.\.)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\??\s*:", ps)
+            if m_p:
+                prefix = (m_p.group(1) or "") + m_p.group(2)
+                # Keep default value if `=` exists at top level after the type
+                rest_p = ps[m_p.end():]
+                eq_idx = -1
+                d = 0
+                for idx_c, ch in enumerate(rest_p):
+                    if ch in "([{<":
+                        d += 1
+                    elif ch in ")]}>":
+                        if d > 0:
+                            d -= 1
+                    elif ch == "=" and d == 0 and (idx_c + 1 >= len(rest_p) or rest_p[idx_c + 1] != ">"):
+                        eq_idx = idx_c
+                        break
+                if eq_idx >= 0:
+                    cleaned.append(prefix + " " + rest_p[eq_idx:].strip())
+                else:
+                    cleaned.append(prefix)
+            else:
+                cleaned.append(ps)
+        return ", ".join(cleaned)
+
+    # Arrow functions: `(params): ReturnType =>` or `(params) =>`
+    def strip_arrow_and_named_fns(text: str) -> str:
+        # Strip `function name(params): RetType {`
+        def repl_named(m: re.Match) -> str:
+            return f"{m.group(1)}({strip_fn_params(m.group(2))}) {{"
+
+        text = re.sub(
+            r"((?:async\s+)?function\s+[A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)\s*(?::\s*[^{]+?)?\{",
+            repl_named,
+            text,
+        )
+
+        # Strip `(params): RetType =>` where params has `:` or `?` or return type has `:`
+        out: List[str] = []
+        pos = 0
+        t_len = len(text)
+        while pos < t_len:
+            ch = text[pos]
+            if ch == "(":
+                # Do NOT treat a function call `foo(...)` as an arrow parameter list!
+                prev_idx = pos - 1
+                while prev_idx >= 0 and text[prev_idx].isspace():
+                    prev_idx -= 1
+                is_call = prev_idx >= 0 and (text[prev_idx].isalnum() or text[prev_idx] in "_$)]")
+                if is_call and prev_idx >= 4 and text[prev_idx - 4 : prev_idx + 1] == "async":
+                    is_call = False
+                if is_call and prev_idx >= 5 and text[prev_idx - 5 : prev_idx + 1] == "return":
+                    is_call = False
+                if not is_call:
+                    end_p = skip_balanced(text, pos, "(", ")")
+                    inner = text[pos + 1 : end_p - 1]
+                    # Scan ahead past optional `: ReturnType` (allowing balanced `{...}` / `<...>` / `(...)`) to `=>`
+                    scan = end_p
+                    while scan < t_len and text[scan].isspace():
+                        scan += 1
+                    has_ret = False
+                    arrow_end = -1
+                    if scan + 1 < t_len and text[scan : scan + 2] == "=>":
+                        arrow_end = scan + 2
+                    elif scan < t_len and text[scan] == ":":
+                        has_ret = True
+                        scan += 1
+                        d_b = d_k = d_p = d_a = 0
+                        while scan < t_len:
+                            c2 = text[scan]
+                            if c2 == "{":
+                                d_b += 1
+                            elif c2 == "}":
+                                if d_b > 0:
+                                    d_b -= 1
+                            elif c2 == "[":
+                                d_k += 1
+                            elif c2 == "]":
+                                if d_k > 0:
+                                    d_k -= 1
+                            elif c2 == "(":
+                                d_p += 1
+                            elif c2 == ")":
+                                if d_p > 0:
+                                    d_p -= 1
+                            elif c2 == "<":
+                                d_a += 1
+                            elif c2 == ">":
+                                if scan > 0 and text[scan - 1] == "=" and d_b == 0 and d_k == 0 and d_p == 0 and d_a == 0:
+                                    arrow_end = scan + 1
+                                    break
+                                elif d_a > 0:
+                                    d_a -= 1
+                            elif d_b == 0 and d_k == 0 and d_p == 0 and d_a == 0 and c2 in ";,":
+                                break
+                            scan += 1
+                    if arrow_end > 0 and (":" in inner or "?" in inner or has_ret):
+                        if ";" not in inner and not inner.strip().startswith("{"):
+                            out.append(f"({strip_fn_params(inner)}) =>")
+                            pos = arrow_end
+                            continue
+            out.append(ch)
+            pos += 1
+        return "".join(out)
+
+    s = strip_arrow_and_named_fns(s)
+
+    # 9. Strip postfix TypeScript non-null assertions `!` (never touching `!=`, `!==`, or prefix `!x`)
+    #    Valid non-null `!` immediately follows `)`, `]`, or identifier char and is not followed by `=`
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(r"([A-Za-z0-9_$\)\]])!(?!=)", r"\1", s)
+
+    # 10. Restore protected non-code tokens (strings, regexes, comments)
+    s = re.sub(r"__AETH_TOK_(\d+)__", lambda m: placeholders[int(m.group(1))], s)
+    return s
+
+
+def extract_js_preamble_and_init(source_text: str) -> Optional[str]:
+    """
+    Extracts all top-level helper constants, maps, and functions defined before `triggerSet`
+    plus `initData` from inside `triggerSet`, transpiled cleanly from TypeScript to ES6.
+    """
+    parts: List[str] = []
+    m_ts = re.search(r"\b(?:const|let|var)\s+triggerSet\b|Options\.Triggers\.push\s*\(", source_text)
+    if m_ts and m_ts.start() > 0:
+        header = source_text[: m_ts.start()].strip()
+        # Unwrap outer IIFE `(() => { ...` or `(function() { ...` used in cactbot_user files
+        header = re.sub(r"^(?://[^\n]*\n|\s)*\(\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{\s*", "", header)
+        # Avoid redeclaring runtime shim `callOverlayHandler`
+        header = re.sub(r"\bconst\s+callOverlayHandler\s*=", "var callOverlayHandler =", header)
+        if header:
+            cleaned_header = strip_typescript(header).strip()
+            if cleaned_header:
+                parts.append(cleaned_header)
+
+    # Extract `initData: () => { ... }` or `initData: () => ({ ... })` from triggerSet
+    m_init = re.search(r"\binitData\s*:\s*(\([^)]*\)\s*(?::[^=]+)?=>\s*)", source_text)
+    if m_init:
+        body_start = m_init.end()
+        if body_start < len(source_text):
+            open_ch = source_text[body_start]
+            if open_ch in ("{", "("):
+                close_ch = "}" if open_ch == "{" else ")"
+                depth = 0
+                pos = body_start
+                in_s: Optional[str] = None
+                while pos < len(source_text):
+                    c = source_text[pos]
+                    if in_s:
+                        if c == "\\":
+                            pos += 2
+                            continue
+                        if c == in_s:
+                            in_s = None
+                        pos += 1
+                        continue
+                    if c in ("'", '"', "`"):
+                        in_s = c
+                        pos += 1
+                        continue
+                    if c == open_ch:
+                        depth += 1
+                    elif c == close_ch:
+                        depth -= 1
+                        if depth == 0:
+                            pos += 1
+                            break
+                    pos += 1
+                init_fn_src = m_init.group(1) + source_text[body_start:pos]
+                cleaned_init = strip_typescript(init_fn_src).strip()
+                parts.append(f"var __aetherInitData = {cleaned_init}; __aetherResetData();")
+
+    combined = "\n".join(p for p in parts if p)
+    return combined if combined else None
+
+
+def extract_const_hex_symbols(source_text: str) -> Tuple[Dict[str, List[str]], Dict[Tuple[str, str], str]]:
+    """
+    Extracts top-level hex constants:
+      - `syms[name] = [HEX, ...]` for scalar hex consts, hex arrays, and hex-keyed objects
+      - `prop_map[(objName, key)] = HEX` for string-valued objects like `headMarkerData = { vidohunir: '023A' }`
+    """
     syms: Dict[str, List[str]] = {}
+    prop_map: Dict[Tuple[str, str], str] = {}
     for m in re.finditer(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*['\"]([0-9A-Fa-f]{1,8})['\"]", source_text):
         syms[m.group(1)] = [m.group(2).upper()]
     for m in re.finditer(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*\[([^\]]+)\]", source_text, re.DOTALL):
@@ -344,22 +890,56 @@ def extract_const_hex_symbols(source_text: str) -> Dict[str, List[str]]:
         if ids:
             syms[m.group(1)] = ids
     for m in re.finditer(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*\{([^}]+)\}", source_text, re.DOTALL):
-        keys = [k.upper() for k in re.findall(r"['\"]([0-9A-Fa-f]{2,8})['\"]\s*:", m.group(2))]
+        obj_name = m.group(1)
+        body = m.group(2)
+        keys = [
+            (k1 or k2).upper()
+            for k1, k2 in re.findall(r"(?:['\"]([0-9A-Fa-f]{2,8})['\"]|\b([0-9A-Fa-f]{3,8}))\s*:", body)
+        ]
         if keys:
-            syms[m.group(1)] = keys
-    return syms
+            syms[obj_name] = list(dict.fromkeys(keys))
+        # Also collect named properties pointing to hex strings (e.g. 'vidohunir': '023A')
+        vals: List[str] = []
+        for km in re.finditer(r"(?:['\"]([A-Za-z0-9_]+)['\"]|\b([A-Za-z_][A-Za-z0-9_]*))\s*:\s*['\"]([0-9A-Fa-f]{2,8})['\"]", body):
+            k = km.group(1) or km.group(2)
+            v = km.group(3).upper()
+            prop_map[(obj_name, k)] = v
+            vals.append(v)
+        if vals and obj_name not in syms:
+            syms[obj_name] = list(dict.fromkeys(vals))
+    # Also resolve `const foo = Object.keys(bar)` or `const foo = [...bar, 'ABCD']`
+    for m in re.finditer(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*Object\.(?:keys|values)\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", source_text):
+        if m.group(2) in syms:
+            syms[m.group(1)] = syms[m.group(2)]
+    return syms, prop_map
 
 
-def resolve_id_expr(expr: str, syms: Dict[str, List[str]]) -> Tuple[List[str], Optional[str]]:
-    """Resolves hex literal(s), regex pattern (e.g. 'ABA[EF]'), or const symbol/Object.keys(...) references."""
+def resolve_id_expr(
+    expr: str,
+    syms: Dict[str, List[str]],
+    prop_map: Optional[Dict[Tuple[str, str], str]] = None,
+) -> Tuple[List[str], Optional[str]]:
+    """Resolves hex literal(s), regex pattern, const symbol, `obj['key']` / `obj.key`, or `Object.keys/values(...)`."""
+    pmap = prop_map or {}
     # Direct regex string like 'ABA[EF]' or '1234|5678'
     m_re = re.match(r"^\s*['\"]([^'\"]*[\[\(\|\.\?\+][^'\"]*)['\"]\s*$", expr)
     if m_re:
         return [], m_re.group(1)
-    # Object.keys(foo)
-    m_keys = re.search(r"Object\.keys\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", expr)
+    # Object.keys(foo) or Object.values(foo)
+    m_keys = re.search(r"Object\.(?:keys|values)\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", expr)
     if m_keys and m_keys.group(1) in syms:
         return syms[m_keys.group(1)], None
+    ids: List[str] = []
+    # Resolve obj['key'] or obj.key lookups first
+    for mp in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)(?:\[\s*['\"]([A-Za-z0-9_]+)['\"]\s*\]|\.([A-Za-z_][A-Za-z0-9_]*))", expr):
+        obj_n = mp.group(1)
+        key_n = mp.group(2) or mp.group(3)
+        if (obj_n, key_n) in pmap:
+            ids.append(pmap[(obj_n, key_n)])
+    if ids:
+        # Also include any bare hex literals in the same array expression
+        ids.extend(parse_hex_list(expr))
+        return list(dict.fromkeys(ids)), None
     ids = parse_hex_list(expr)
     # Resolve any identifier tokens inside expr (e.g. `limitCutIds` or `[constA, constB]`)
     for ident in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", expr):
@@ -373,15 +953,17 @@ def resolve_id_expr(expr: str, syms: Dict[str, List[str]]) -> Tuple[List[str], O
 def compile_trigger_block(
     block: str,
     const_syms: Optional[Dict[str, List[str]]] = None,
+    prop_map: Optional[Dict[Tuple[str, str], str]] = None,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """
     Compiles a single cactbot trigger object literal to IR.
     Returns `(native_trigger, js_trigger)`:
       - `native_trigger`: pure zero-JS declarative trigger.
-      - `js_trigger`: O(1)-guarded trigger whose JS object literal runs lazily in Apple JavaScriptCore
-        only when its `lineType` + ID filter matches.
+      - `js_trigger`: O(1)-guarded trigger whose transpiled ES6 JS object literal runs lazily in
+        Apple JavaScriptCore / pure-Rust boa_engine only when its `lineType` + ID filter matches.
     """
     syms = const_syms or {}
+    pmap = prop_map or {}
     m_id = re.search(r"\bid\s*:\s*['\"]([^'\"]+)['\"]", block)
     m_type = re.search(r"\btype\s*:\s*['\"]([A-Za-z0-9_]+)['\"]", block)
     if not m_id or not m_type:
@@ -403,9 +985,10 @@ def compile_trigger_block(
     m_nr = re.search(r"\bnetRegex\s*:\s*\{([^}]*)\}", block, re.DOTALL)
     if m_nr:
         nr_body = m_nr.group(1)
-        m_ids = re.search(r"\bid\s*:\s*(\[[^\]]+\]|Object\.keys\([^)]+\)|['\"][^'\"]+['\"]|[A-Za-z_][A-Za-z0-9_]*)", nr_body)
+        val_pat = r"(\[[^\]]+\]|Object\.(?:keys|values)\([^)]+\)|[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]+\]|\.[A-Za-z0-9_]+)?|['\"][^'\"]+['\"])"
+        m_ids = re.search(rf"\bid\s*:\s*{val_pat}", nr_body)
         if m_ids:
-            ids, id_re = resolve_id_expr(m_ids.group(1), syms)
+            ids, id_re = resolve_id_expr(m_ids.group(1), syms, pmap)
             if id_re:
                 regex_pattern = rf"\|{id_re}\|"
             elif ids:
@@ -417,9 +1000,9 @@ def compile_trigger_block(
                     tether_ids = ids
                 elif act_code == "41":
                     regex_pattern = rf"\|(?:{'|'.join(ids)})\|"
-        m_eids = re.search(r"\beffectId\s*:\s*(\[[^\]]+\]|Object\.keys\([^)]+\)|['\"][^'\"]+['\"]|[A-Za-z_][A-Za-z0-9_]*)", nr_body)
+        m_eids = re.search(rf"\beffectId\s*:\s*{val_pat}", nr_body)
         if m_eids:
-            eids, eid_re = resolve_id_expr(m_eids.group(1), syms)
+            eids, eid_re = resolve_id_expr(m_eids.group(1), syms, pmap)
             if eid_re:
                 regex_pattern = rf"\|{eid_re}\|"
             elif eids:
@@ -440,11 +1023,7 @@ def compile_trigger_block(
     def make_js_fallback() -> Optional[Dict[str, Any]]:
         if not (has_guard or can_use_linetype_guard):
             return None
-        # Strip basic TypeScript type annotations / non-null `!` on output calls so JSC runs cleanly
-        js_src = re.sub(r"\boutput\.([A-Za-z0-9_]+)!\s*\(", r"output.\1(", block)
-        js_src = re.sub(r"\bmatches\.([A-Za-z0-9_]+)!", r"matches.\1", js_src)
-        js_src = re.sub(r"\bdata\.([A-Za-z0-9_]+)!", r"data.\1", js_src)
-        js_src = re.sub(r"\bas\s+const\b", "", js_src)
+        js_src = strip_typescript(block)
         entry: Dict[str, Any] = {
             "id": trig_id,
             "lineType": act_code,
@@ -602,18 +1181,10 @@ def compile_zone_file(
         tl_path = code_path.parent / m_tl.group(1)
         timeline_entries = parse_timeline_file(tl_path)
 
-    # Extract simple top-level numeric/string consts (e.g. `const scorpionCenterX = -615;`)
-    # so JSC triggers referencing fight arena constants work seamlessly.
-    preamble_lines: List[str] = []
-    for m_const in re.finditer(
-        r"^\s*const\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?\d+(?:\.\d+)?|['\"][^'\"]+['\"])\s*;",
-        text,
-        re.MULTILINE,
-    ):
-        preamble_lines.append(f"const {m_const.group(1)} = {m_const.group(2)};")
-    js_preamble = "\n".join(preamble_lines) if preamble_lines else None
+    # Extract full transpiled ES6 top-level preamble (maps, helpers, constants) + initData()
+    js_preamble = extract_js_preamble_and_init(text)
 
-    const_syms = extract_const_hex_symbols(text)
+    const_syms, prop_map = extract_const_hex_symbols(text)
 
     # Compile triggers (pure-native + O(1)-guarded JavaScriptCore triggers)
     blocks = extract_trigger_objects(text)
@@ -621,7 +1192,7 @@ def compile_zone_file(
     js_triggers: List[Dict[str, Any]] = []
     unsupported_count = 0
     for blk in blocks:
-        trig, js_trig = compile_trigger_block(blk, const_syms)
+        trig, js_trig = compile_trigger_block(blk, const_syms, prop_map)
         if trig:
             compiled_triggers.append(trig)
         elif js_trig:
