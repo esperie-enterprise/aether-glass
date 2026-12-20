@@ -56,7 +56,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     private let dpsAutoHideCheck = NSButton(checkboxWithTitle: "Hide Out of Combat", target: nil, action: nil)
     private let dpsShowHPSCheck = NSButton(checkboxWithTitle: "DH% / HPS", target: nil, action: nil)
     private let bossCastbarCheck = NSButton(checkboxWithTitle: "Boss Castbar", target: nil, action: nil)
-    private let raidSuiteCheck = NSButton(checkboxWithTitle: "Raid Suite (Mits · 2m · Esuna/Rez)", target: nil, action: nil)
+    private let raidSuiteCheck = NSButton(checkboxWithTitle: "Raid Suite", target: nil, action: nil)
     private let stanceWatchdogCheck = NSButton(checkboxWithTitle: "Stance Watchdog", target: nil, action: nil)
     private let rotationCoachCheck = NSButton(checkboxWithTitle: "Rotation Coach", target: nil, action: nil)
     private let openerJobPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -282,22 +282,27 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         root.addArrangedSubview(dpsRow)
         pinRowWidth(dpsRow)
 
-        // Combat Suite row (Boss Castbar, Raid Suite Mits/2m/Esuna/Rez, Stance Watchdog, Death & Oopsy Recap)
+        // Combat Suite row (Boss Castbar, Raid Suite, Stance Watchdog, Death & Oopsy Recap)
         let suiteRow = NSStackView()
         suiteRow.orientation = .horizontal
         suiteRow.alignment = .centerY
-        suiteRow.spacing = 10
+        suiteRow.spacing = 12
 
         bossCastbarCheck.target = self
         bossCastbarCheck.action = #selector(handleBossCastbarToggle)
+        bossCastbarCheck.setContentCompressionResistancePriority(.required, for: .horizontal)
         suiteRow.addArrangedSubview(bossCastbarCheck)
 
         raidSuiteCheck.target = self
         raidSuiteCheck.action = #selector(handleRaidSuiteToggle)
+        raidSuiteCheck.toolTip = "Party Mitigations, 2-Min Raid Buffs, and Esuna & Rez Triage HUD"
+        raidSuiteCheck.setContentCompressionResistancePriority(.required, for: .horizontal)
         suiteRow.addArrangedSubview(raidSuiteCheck)
 
         stanceWatchdogCheck.target = self
         stanceWatchdogCheck.action = #selector(handleStanceWatchdogToggle)
+        stanceWatchdogCheck.toolTip = "Alerts on pull if missing Tank Stance, Kardia, or Closed Position"
+        stanceWatchdogCheck.setContentCompressionResistancePriority(.required, for: .horizontal)
         suiteRow.addArrangedSubview(stanceWatchdogCheck)
 
         suiteRow.addArrangedSubview(makeSpacer())
@@ -305,6 +310,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         let recapBtn = NSButton(title: "Death & Oopsy", target: self, action: #selector(handleOpenPullRecap))
         recapBtn.bezelStyle = .rounded
         recapBtn.controlSize = .small
+        recapBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
         suiteRow.addArrangedSubview(recapBtn)
         root.addArrangedSubview(suiteRow)
         pinRowWidth(suiteRow)
@@ -317,6 +323,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
 
         rotationCoachCheck.target = self
         rotationCoachCheck.action = #selector(handleRotationCoachToggle)
+        rotationCoachCheck.setContentCompressionResistancePriority(.required, for: .horizontal)
         coachRow.addArrangedSubview(rotationCoachCheck)
 
         openerJobPopup.controlSize = .small
@@ -324,11 +331,14 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         openerJobPopup.addItems(withTitles: ["Drill: Auto", "Drill: SGE", "Drill: PLD", "Drill: PCT", "Drill: Off"])
         openerJobPopup.target = self
         openerJobPopup.action = #selector(handleOpenerJobChange)
+        openerJobPopup.setContentCompressionResistancePriority(.required, for: .horizontal)
         coachRow.addArrangedSubview(openerJobPopup)
 
-        let drillBtn = NSButton(title: "Start / Reset Drill", target: self, action: #selector(handleStartOpenerDrill))
+        let drillBtn = NSButton(title: "Start Drill", target: self, action: #selector(handleStartOpenerDrill))
         drillBtn.bezelStyle = .rounded
         drillBtn.controlSize = .small
+        drillBtn.toolTip = "Start or reset guided 7.x opener drill"
+        drillBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
         coachRow.addArrangedSubview(drillBtn)
 
         coachRow.addArrangedSubview(makeSpacer())
@@ -336,6 +346,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         let reportBtn = NSButton(title: "Report Card", target: self, action: #selector(handleOpenRotationReport))
         reportBtn.bezelStyle = .rounded
         reportBtn.controlSize = .small
+        reportBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
         coachRow.addArrangedSubview(reportBtn)
         root.addArrangedSubview(coachRow)
         pinRowWidth(coachRow)
