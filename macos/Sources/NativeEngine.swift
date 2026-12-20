@@ -228,8 +228,11 @@ final class NativeEngine {
     private var timelineAnchorWall: Double = 0.0
 
     var onEvent: ((NativeHudEvent) -> Void)?
+    var onPrimaryPlayerChanged: ((_ id: String, _ job: String) -> Void)?
     /// Combat Suite tracker receiving every parsed ACT log line in lockstep with `NativeEngine`.
     let combatSuite = CombatSuiteTracker()
+    /// Rotation Coach engine (Opener Drills, Live Fundamentals across 21 jobs, Local XIVAnalysis Lite Report Card).
+    let rotationCoach = RotationCoachTracker()
     var loadedZoneCount: Int { zoneIndex.count }
 
     init() {
@@ -250,6 +253,17 @@ final class NativeEngine {
                 }
             }
             return nil
+        }
+
+        rotationCoach.queryPartyBurstState = { [weak self] in
+            guard let self else { return ([], nil) }
+            let now = Date()
+            let snap = self.combatSuite.currentSnapshot(now: now)
+            let active = snap.raidBuffs.filter { $0.expiresAt > now }.map(\.spec.shortName)
+            let nextReady = snap.raidBuffs.filter { $0.expiresAt <= now && $0.readyAt > now }
+                .map { $0.readyAt.timeIntervalSince(now) }
+                .min()
+            return (active, nextReady)
         }
     }
 
@@ -706,6 +720,14 @@ final class NativeEngine {
             job: primaryPlayerJob,
             role: primaryPlayerRole
         )
+        rotationCoach.updatePrimaryPlayer(
+            id: primaryPlayerId ?? "",
+            name: primaryPlayerName ?? "",
+            job: primaryPlayerJob
+        )
+        if let pid = primaryPlayerId, !pid.isEmpty {
+            onPrimaryPlayerChanged?(pid, primaryPlayerJob)
+        }
     }
 
     func processRawLine(_ rawLine: String, nowSecs: Double = Date().timeIntervalSince1970) {
@@ -719,6 +741,7 @@ final class NativeEngine {
         jscRunner.reset()
         resetFight()
         combatSuite.resetForZoneChange()
+        rotationCoach.resetForZoneChange()
 
         if let compiled = loadAndCompileZone(zoneId) {
             activeZone = compiled
@@ -728,6 +751,7 @@ final class NativeEngine {
             activeZoneName = fallbackName
             activeZoneMode = "fallback"
         }
+        rotationCoach.updateZoneName(activeZoneName)
         onEvent?(.clear)
         onEvent?(.zone(zoneId: zoneId, zoneName: activeZoneName, mode: activeZoneMode))
     }
@@ -735,8 +759,11 @@ final class NativeEngine {
     private func processLogFields(_ fields: [String], rawLine: String, nowSecs: Double) {
         guard let code = fields.first else { return }
 
+        let ts = Date(timeIntervalSince1970: nowSecs)
         // Feed Combat Suite (Boss Castbar, Mits/2m Buffs, Death Recap, Oopsy, Stance Watchdog, Esuna/Rez)
-        combatSuite.processLogFields(fields, now: Date(timeIntervalSince1970: nowSecs))
+        combatSuite.processLogFields(fields, now: ts)
+        // Feed Rotation Coach (Opener Drills, Live Fundamentals, Local XIVAnalysis Lite Report Card)
+        rotationCoach.processLogFields(fields, now: ts)
 
         if code == "01" {
             if fields.count > 2, let zid = Int(fields[2].trimmingCharacters(in: .whitespaces), radix: 16) {

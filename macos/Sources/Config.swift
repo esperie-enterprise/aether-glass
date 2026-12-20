@@ -57,6 +57,12 @@ struct AppConfig: Codable {
     var raidSuiteWidth: Double?
     var raidSuiteHeight: Double?
     var raidSuiteOpacity: Double?
+    var rotationCoachEnabled: Bool?
+    var rotationCoachX: Double?
+    var rotationCoachY: Double?
+    var rotationCoachWidth: Double?
+    var rotationCoachHeight: Double?
+    var rotationCoachOpacity: Double?
     var overlays: [OverlayConfig]
 
     var resolvedNativeTTS: Bool { nativeTTS ?? true }
@@ -84,6 +90,11 @@ struct AppConfig: Codable {
         (raidSuiteX ?? 40, raidSuiteY ?? 340, raidSuiteWidth ?? 290, raidSuiteHeight ?? 260)
     }
     var resolvedRaidSuiteOpacity: Double { min(max(raidSuiteOpacity ?? 0.94, 0.2), 1.0) }
+    var resolvedRotationCoachEnabled: Bool { rotationCoachEnabled ?? true }
+    var resolvedRotationCoachFrame: (x: Double, y: Double, w: Double, h: Double) {
+        (rotationCoachX ?? 420, rotationCoachY ?? 240, rotationCoachWidth ?? 500, rotationCoachHeight ?? 150)
+    }
+    var resolvedRotationCoachOpacity: Double { min(max(rotationCoachOpacity ?? 0.95, 0.2), 1.0) }
 
     static var configDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -133,6 +144,12 @@ struct AppConfig: Codable {
             raidSuiteWidth: 290,
             raidSuiteHeight: 260,
             raidSuiteOpacity: 0.94,
+            rotationCoachEnabled: true,
+            rotationCoachX: 420,
+            rotationCoachY: 240,
+            rotationCoachWidth: 500,
+            rotationCoachHeight: 150,
+            rotationCoachOpacity: 0.95,
             overlays: [
                 OverlayConfig(
                     id: "cactbot-raidboss",

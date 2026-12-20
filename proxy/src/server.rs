@@ -3,7 +3,7 @@ use crate::filter;
 use axum::{
     extract::{
         ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade},
-        State,
+        Query, State,
     },
     response::{IntoResponse, Json},
     routing::get,
@@ -16,7 +16,7 @@ use axum::{
     http::{header, Response, StatusCode},
 };
 use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(feature = "remote-proxy")]
 use std::collections::{HashMap, VecDeque};
 use std::{
@@ -86,6 +86,8 @@ pub struct AppState {
     pub total_log_lines: AtomicU64,
     pub forwarded_log_lines: AtomicU64,
     pub dropped_log_lines: AtomicU64,
+    pub track_self: AtomicBool,
+    pub primary_player_id: Mutex<Option<String>>,
     engine: Mutex<Option<AetherEngine>>,
     hud_tx: broadcast::Sender<String>,
     #[cfg(feature = "remote-proxy")]
@@ -120,6 +122,8 @@ impl AppState {
             total_log_lines: AtomicU64::new(0),
             forwarded_log_lines: AtomicU64::new(0),
             dropped_log_lines: AtomicU64::new(0),
+            track_self: AtomicBool::new(true),
+            primary_player_id: Mutex::new(None),
             engine: Mutex::new(None),
             hud_tx,
             #[cfg(feature = "remote-proxy")]
@@ -183,6 +187,7 @@ pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router
     let mut app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/stats", get(stats_handler))
+        .route("/config", get(config_handler).post(config_handler))
         .route("/ws", get(ws_filtered_handler))
         .route("/ws/raw", get(ws_raw_handler))
         .route("/hud", get(ws_hud_handler))
@@ -207,6 +212,41 @@ pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router
 
 async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<StatsResponse> {
     Json(state.stats())
+}
+
+#[derive(Debug, Deserialize)]
+struct ConfigQuery {
+    track_self: Option<String>,
+    player_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ConfigResponse {
+    track_self: bool,
+    player_id: Option<String>,
+}
+
+async fn config_handler(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ConfigQuery>,
+) -> Json<ConfigResponse> {
+    if let Some(v) = q.track_self.as_deref() {
+        let on = matches!(v, "1" | "true" | "yes" | "on");
+        state.track_self.store(on, Ordering::Relaxed);
+    }
+    if let Some(pid) = q.player_id.as_deref() {
+        let trimmed = pid.trim().to_ascii_uppercase();
+        if trimmed.len() == 8 && trimmed.starts_with("10") {
+            if let Ok(mut guard) = state.primary_player_id.lock() {
+                *guard = Some(trimmed);
+            }
+        }
+    }
+    let current_pid = state.primary_player_id.lock().ok().and_then(|g| g.clone());
+    Json(ConfigResponse {
+        track_self: state.track_self.load(Ordering::Relaxed),
+        player_id: current_pid,
+    })
 }
 
 #[cfg(feature = "remote-proxy")]
@@ -399,7 +439,22 @@ async fn handle_proxy_socket(
                 TungMsg::Text(t) => {
                     let text: &str = t.as_ref();
                     if apply_filter {
-                        let (forward, was_log) = filter::evaluate_ws_message(text);
+                        if let Some(pid) = filter::extract_primary_player_id(text) {
+                            if let Ok(mut guard) = state_up.primary_player_id.lock() {
+                                *guard = Some(pid);
+                            }
+                        }
+                        let self_pid = if state_up.track_self.load(Ordering::Relaxed) {
+                            state_up
+                                .primary_player_id
+                                .lock()
+                                .ok()
+                                .and_then(|g| g.clone())
+                        } else {
+                            None
+                        };
+                        let (forward, was_log) =
+                            filter::evaluate_ws_message_with_self(text, self_pid.as_deref());
                         if was_log {
                             state_up.total_log_lines.fetch_add(1, Ordering::Relaxed);
                             if forward {

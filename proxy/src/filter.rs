@@ -115,6 +115,13 @@ fn is_low_hp(val: &str) -> bool {
 /// Returns `true` if the line should be forwarded to cactbot raidboss, or `false` if it can
 /// be safely dropped.
 pub fn should_forward_log_fields(fields: &[&str]) -> bool {
+    should_forward_log_fields_with_self(fields, None)
+}
+
+/// Same O(1) predicate, additionally preserving the local player's own rotation lines
+/// (`20`/`21`/`22` where `sourceId == self_player_id`, and `26`/`30` where `sourceId` or
+/// `targetId == self_player_id`) when Rotation Coach (`track_self`) is active (`~0.60%` overhead).
+pub fn should_forward_log_fields_with_self(fields: &[&str], self_player_id: Option<&str>) -> bool {
     let Some(&code) = fields.first() else {
         return true;
     };
@@ -145,41 +152,59 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
             .map(|c| KEPT_CHAT_CODES.contains(c))
             .unwrap_or(false),
 
-        // StartsUsing (`20|ts|sourceId|source|abilityId|...`) — drop player casts except Raises
+        // StartsUsing (`20|ts|sourceId|source|abilityId|...`) — drop player casts except Raises or tracked self
         "20" => {
-            if fields.get(2).map(|id| is_player_id(id)).unwrap_or(false) {
-                fields
-                    .get(4)
-                    .map(|ab| KEPT_PLAYER_CASTS.contains(ab))
-                    .unwrap_or(false)
-            } else {
-                true
+            if let Some(&src) = fields.get(2) {
+                if is_player_id(src) {
+                    if self_player_id.is_some_and(|pid| src.eq_ignore_ascii_case(pid)) {
+                        return true;
+                    }
+                    return fields
+                        .get(4)
+                        .map(|ab| KEPT_PLAYER_CASTS.contains(ab))
+                        .unwrap_or(false);
+                }
             }
+            true
         }
 
         // Ability / AOEAbility (`21`/`22|ts|sourceId|source|abilityId|...`)
         "21" | "22" => {
-            if fields.get(2).map(|id| is_player_id(id)).unwrap_or(false) {
-                fields
-                    .get(4)
-                    .map(|ab| KEPT_PLAYER_ABILITIES.contains(ab))
-                    .unwrap_or(false)
-            } else {
-                true
+            if let Some(&src) = fields.get(2) {
+                if is_player_id(src) {
+                    if self_player_id.is_some_and(|pid| src.eq_ignore_ascii_case(pid)) {
+                        return true;
+                    }
+                    return fields
+                        .get(4)
+                        .map(|ab| KEPT_PLAYER_ABILITIES.contains(ab))
+                        .unwrap_or(false);
+                }
             }
+            true
         }
 
-        // GainsEffect / LosesEffect (`26`/`30|ts|effectId|effect|dur|sourceId|...`)
-        // Drop high-frequency player rotation buffs; keep boss/NPC effects + tracked mits/stances/raise.
+        // GainsEffect / LosesEffect (`26`/`30|ts|effectId|effect|dur|sourceId|source|targetId|...`)
+        // Drop high-frequency player rotation buffs; keep boss/NPC effects + tracked mits/stances/raise + tracked self.
         "26" | "30" => {
-            if fields.get(5).map(|id| is_player_id(id)).unwrap_or(false) {
-                fields
-                    .get(2)
-                    .map(|ef| KEPT_PLAYER_EFFECTS.contains(ef))
-                    .unwrap_or(false)
-            } else {
-                true
+            if let Some(&src) = fields.get(5) {
+                if is_player_id(src) {
+                    if let Some(pid) = self_player_id {
+                        if src.eq_ignore_ascii_case(pid)
+                            || fields
+                                .get(7)
+                                .is_some_and(|tgt| tgt.eq_ignore_ascii_case(pid))
+                        {
+                            return true;
+                        }
+                    }
+                    return fields
+                        .get(2)
+                        .map(|ef| KEPT_PLAYER_EFFECTS.contains(ef))
+                        .unwrap_or(false);
+                }
             }
+            true
         }
 
         // CombatantMemory (`261|ts|changeType|id|...`) — drop frequent player `Change` spam
@@ -205,13 +230,44 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
 
 /// Filter predicate for a raw ACT pipe-delimited log line string.
 pub fn should_forward_raw_line(raw: &str) -> bool {
-    let mut fields = [""; 7];
+    should_forward_raw_line_with_self(raw, None)
+}
+
+pub fn should_forward_raw_line_with_self(raw: &str, self_player_id: Option<&str>) -> bool {
+    let mut fields = [""; 8];
     let mut count = 0;
-    for part in raw.split('|').take(7) {
+    for part in raw.split('|').take(8) {
         fields[count] = part;
         count += 1;
     }
-    should_forward_log_fields(&fields[..count])
+    should_forward_log_fields_with_self(&fields[..count], self_player_id)
+}
+
+/// Extracts the 8-char uppercase player ID from `ChangePrimaryPlayer` WS events or ACT `02` log lines.
+pub fn extract_primary_player_id(text: &str) -> Option<String> {
+    if !text.contains("ChangePrimaryPlayer") && !text.contains("\"02\"") {
+        return None;
+    }
+    let val = serde_json::from_str::<Value>(text).ok()?;
+    let msg_type = val.get("type").and_then(Value::as_str)?;
+    if msg_type == "ChangePrimaryPlayer" {
+        if let Some(id) = val.get("charID").and_then(Value::as_u64) {
+            if id > 0 {
+                return Some(format!("{id:08X}"));
+            }
+        }
+    } else if msg_type == "LogLine" {
+        if let Some(arr) = val.get("line").and_then(Value::as_array) {
+            if arr.first().and_then(Value::as_str) == Some("02") {
+                if let Some(hex) = arr.get(2).and_then(Value::as_str) {
+                    if is_player_id(hex) {
+                        return Some(hex.to_ascii_uppercase());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Evaluates an OverlayPlugin WebSocket JSON message payload.
@@ -221,6 +277,10 @@ pub fn should_forward_raw_line(raw: &str) -> bool {
 ///
 /// Returns `(should_forward, was_log_line)`.
 pub fn evaluate_ws_message(text: &str) -> (bool, bool) {
+    evaluate_ws_message_with_self(text, None)
+}
+
+pub fn evaluate_ws_message_with_self(text: &str, self_player_id: Option<&str>) -> (bool, bool) {
     // Fast-path: skip JSON parsing entirely for messages that are definitely not `LogLine`.
     if !text.contains("\"LogLine\"") {
         return (true, false);
@@ -235,16 +295,19 @@ pub fn evaluate_ws_message(text: &str) -> (bool, bool) {
     }
 
     if let Some(arr) = val.get("line").and_then(Value::as_array) {
-        let mut fields = [""; 7];
-        let count = arr.len().min(7);
+        let mut fields = [""; 8];
+        let count = arr.len().min(8);
         for (i, item) in arr.iter().take(count).enumerate() {
             fields[i] = item.as_str().unwrap_or("");
         }
-        return (should_forward_log_fields(&fields[..count]), true);
+        return (
+            should_forward_log_fields_with_self(&fields[..count], self_player_id),
+            true,
+        );
     }
 
     if let Some(raw) = val.get("rawLine").and_then(Value::as_str) {
-        return (should_forward_raw_line(raw), true);
+        return (should_forward_raw_line_with_self(raw, self_player_id), true);
     }
 
     (true, true)
@@ -326,5 +389,18 @@ mod tests {
 
         let player_auto = r#"{"type":"LogLine","line":["21","2026-12-19T13:15:19Z","1048311F","Momo Pomomo","0007","attack"]}"#;
         assert_eq!(evaluate_ws_message(player_auto), (false, true));
+        // With track_self enabled for 1048311F, own rotation lines pass while other players stay dropped
+        assert_eq!(
+            evaluate_ws_message_with_self(player_auto, Some("1048311F")),
+            (true, true)
+        );
+        assert_eq!(
+            evaluate_ws_message_with_self(player_auto, Some("10999999")),
+            (false, true)
+        );
+        assert_eq!(
+            extract_primary_player_id(r#"{"type":"ChangePrimaryPlayer","charID":273166623,"charName":"Test"}"#).as_deref(),
+            Some("1048311F")
+        );
     }
 }

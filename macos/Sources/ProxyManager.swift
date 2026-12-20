@@ -46,6 +46,28 @@ final class ProxyManager {
             staticDir: newConfig.staticCactbotDir,
             interceptTTS: newConfig.resolvedNativeTTS
         )
+        syncTrackSelf(enabled: newConfig.resolvedRotationCoachEnabled, playerId: nil)
+    }
+
+    /// Synchronizes local-player rotation filter (`track_self` + `player_id`) with both
+    /// external Rust `aether-proxy` (`/config`) and in-process `BuiltInProxy`.
+    func syncTrackSelf(enabled: Bool, playerId: String?) {
+        builtInProxy?.updateTrackSelf(enabled: enabled, playerId: playerId)
+        var comps = URLComponents()
+        comps.scheme = "http"
+        comps.host = "127.0.0.1"
+        comps.port = config.proxyPort
+        comps.path = "/config"
+        var items = [URLQueryItem(name: "track_self", value: enabled ? "1" : "0")]
+        if let pid = playerId, !pid.isEmpty {
+            items.append(URLQueryItem(name: "player_id", value: pid))
+        }
+        comps.queryItems = items
+        guard let url = comps.url else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 2.0
+        URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
     }
 
     var isUsingExternalRustProxy: Bool {

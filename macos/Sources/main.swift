@@ -58,6 +58,8 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     private let bossCastbarCheck = NSButton(checkboxWithTitle: "Boss Castbar", target: nil, action: nil)
     private let raidSuiteCheck = NSButton(checkboxWithTitle: "Raid Suite (Mits · 2m · Esuna/Rez)", target: nil, action: nil)
     private let stanceWatchdogCheck = NSButton(checkboxWithTitle: "Stance Watchdog", target: nil, action: nil)
+    private let rotationCoachCheck = NSButton(checkboxWithTitle: "Rotation Coach", target: nil, action: nil)
+    private let openerJobPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let voicePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let raidbossModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let engineStatusLabel = NSTextField(labelWithString: "Native Engine: 0 zones loaded")
@@ -86,6 +88,10 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     var onToggleRaidSuite: ((Bool) -> Void)?
     var onToggleStanceWatchdog: ((Bool) -> Void)?
     var onOpenPullRecap: (() -> Void)?
+    var onToggleRotationCoach: ((Bool) -> Void)?
+    var onStartOpenerDrill: ((String?) -> Void)?
+    var onStopOpenerDrill: (() -> Void)?
+    var onOpenRotationReport: (() -> Void)?
     var onReplayTestFight: (() -> Void)?
     var onRebuildIR: (() -> Void)?
     var onToggleNativeTTS: ((Bool) -> Void)?
@@ -303,6 +309,37 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         root.addArrangedSubview(suiteRow)
         pinRowWidth(suiteRow)
 
+        // Rotation Coach row (ABC/DoTs/Drift HUD, Opener Drill for SGE/PLD/PCT, Local XIVAnalysis Lite Report Card)
+        let coachRow = NSStackView()
+        coachRow.orientation = .horizontal
+        coachRow.alignment = .centerY
+        coachRow.spacing = 8
+
+        rotationCoachCheck.target = self
+        rotationCoachCheck.action = #selector(handleRotationCoachToggle)
+        coachRow.addArrangedSubview(rotationCoachCheck)
+
+        openerJobPopup.controlSize = .small
+        openerJobPopup.font = NSFont.systemFont(ofSize: 11)
+        openerJobPopup.addItems(withTitles: ["Drill: Auto", "Drill: SGE", "Drill: PLD", "Drill: PCT", "Drill: Off"])
+        openerJobPopup.target = self
+        openerJobPopup.action = #selector(handleOpenerJobChange)
+        coachRow.addArrangedSubview(openerJobPopup)
+
+        let drillBtn = NSButton(title: "Start / Reset Drill", target: self, action: #selector(handleStartOpenerDrill))
+        drillBtn.bezelStyle = .rounded
+        drillBtn.controlSize = .small
+        coachRow.addArrangedSubview(drillBtn)
+
+        coachRow.addArrangedSubview(makeSpacer())
+
+        let reportBtn = NSButton(title: "Report Card", target: self, action: #selector(handleOpenRotationReport))
+        reportBtn.bezelStyle = .rounded
+        reportBtn.controlSize = .small
+        coachRow.addArrangedSubview(reportBtn)
+        root.addArrangedSubview(coachRow)
+        pinRowWidth(coachRow)
+
         // Engine IR status row (flushed right: Rebuild IR)
         let engineStatusRow = NSStackView()
         engineStatusRow.orientation = .horizontal
@@ -449,6 +486,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         bossCastbarCheck.state = config.resolvedBossCastbarEnabled ? .on : .off
         raidSuiteCheck.state = config.resolvedRaidSuiteEnabled ? .on : .off
         stanceWatchdogCheck.state = config.resolvedStanceWatchdogEnabled ? .on : .off
+        rotationCoachCheck.state = config.resolvedRotationCoachEnabled ? .on : .off
         selectedVoiceId = config.ttsVoice
 
         switch config.resolvedRaidbossMode {
@@ -622,6 +660,26 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     @objc private func handleRaidSuiteToggle() { onToggleRaidSuite?(raidSuiteCheck.state == .on) }
     @objc private func handleStanceWatchdogToggle() { onToggleStanceWatchdog?(stanceWatchdogCheck.state == .on) }
     @objc private func handleOpenPullRecap() { onOpenPullRecap?() }
+    @objc private func handleRotationCoachToggle() { onToggleRotationCoach?(rotationCoachCheck.state == .on) }
+    @objc private func handleOpenerJobChange() {
+        switch openerJobPopup.indexOfSelectedItem {
+        case 1: onStartOpenerDrill?("SGE")
+        case 2: onStartOpenerDrill?("PLD")
+        case 3: onStartOpenerDrill?("PCT")
+        case 4: onStopOpenerDrill?()
+        default: onStartOpenerDrill?(nil)
+        }
+    }
+    @objc private func handleStartOpenerDrill() {
+        switch openerJobPopup.indexOfSelectedItem {
+        case 1: onStartOpenerDrill?("SGE")
+        case 2: onStartOpenerDrill?("PLD")
+        case 3: onStartOpenerDrill?("PCT")
+        case 4: onStopOpenerDrill?()
+        default: onStartOpenerDrill?(nil)
+        }
+    }
+    @objc private func handleOpenRotationReport() { onOpenRotationReport?() }
     @objc private func handleNativeTTS() { onToggleNativeTTS?(nativeTTSCheck.state == .on) }
     @objc private func handleNativeChimes() { onToggleNativeChimes?(nativeChimesCheck.state == .on) }
     @objc private func handleVoiceChange() {
@@ -731,6 +789,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var nativeHudController: NativeHUDWindowController!
     private var nativeDpsController: NativeDPSWindowController!
     private var raidSuiteController: NativeRaidSuiteWindowController!
+    private var rotationCoachController: NativeRotationCoachWindowController!
     private var pullRecapController: PullRecapWindowController?
     private var configWatcher: ConfigWatcher!
     private var cactbotConfigWindow: CactbotConfigWindowController?
@@ -816,8 +875,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let win = self.pullRecapController, win.window?.isVisible == true else { return }
             win.refresh(
                 deaths: self.nativeEngine.combatSuite.deathRecaps,
-                oopsy: Array(self.nativeEngine.combatSuite.oopsyByPlayer.values)
+                oopsy: Array(self.nativeEngine.combatSuite.oopsyByPlayer.values),
+                rotationReports: self.nativeEngine.rotationCoach.allReportsIncludingLive()
             )
+        }
+
+        let cf = config.resolvedRotationCoachFrame
+        let coach = nativeEngine.rotationCoach
+        coach.enabled = config.resolvedRotationCoachEnabled
+        rotationCoachController = NativeRotationCoachWindowController(
+            frame: NSRect(x: cf.x, y: cf.y, width: cf.w, height: cf.h),
+            opacity: config.resolvedRotationCoachOpacity,
+            snapshotProvider: { [weak coach] in
+                coach?.currentSnapshot() ?? RotationCoachSnapshot(
+                    enabled: false, job: "ADV", inCombat: false, combatSeconds: 0,
+                    gcdUptimePct: 100, gcdCount: 0, weaveClipCount: 0,
+                    burstCueText: "", burstIsLive: false, drill: nil, nudges: []
+                )
+            }
+        )
+        rotationCoachController.onFrameChanged = { [weak self] frame in
+            guard let self else { return }
+            self.config.rotationCoachX = frame.origin.x
+            self.config.rotationCoachY = frame.origin.y
+            self.config.rotationCoachWidth = frame.size.width
+            self.config.rotationCoachHeight = frame.size.height
+            self.config.save()
+        }
+        coach.onSnapshotUpdated = { [weak self] snap in
+            self?.rotationCoachController.updateSnapshot(snap)
+        }
+        coach.onReportUpdated = { [weak self] in
+            guard let self, let win = self.pullRecapController, win.window?.isVisible == true else { return }
+            win.refresh(
+                deaths: self.nativeEngine.combatSuite.deathRecaps,
+                oopsy: Array(self.nativeEngine.combatSuite.oopsyByPlayer.values),
+                rotationReports: self.nativeEngine.rotationCoach.allReportsIncludingLive()
+            )
+        }
+        nativeEngine.onPrimaryPlayerChanged = { [weak self] pid, _ in
+            guard let self else { return }
+            self.proxyManager.syncTrackSelf(enabled: self.config.resolvedRotationCoachEnabled, playerId: pid)
         }
 
         proxyManager = ProxyManager(config: config)
@@ -837,6 +935,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         proxyManager.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self else { return }
+            self.proxyManager.syncTrackSelf(enabled: self.config.resolvedRotationCoachEnabled, playerId: nil)
+        }
 
         hotkeyManager.registerLockToggle { [weak self] in
             self?.toggleLock()
@@ -867,6 +969,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         visibilityTimer = nil
         nativeHudController?.stop()
         raidSuiteController?.stop()
+        rotationCoachController?.setUserVisible(false)
         configWatcher?.stop()
         hotkeyManager.unregister()
         ttsManager.stopSpeaking()
@@ -892,7 +995,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controlWindow.onToggleBossCastbar = { [weak self] on in self?.setBossCastbarEnabled(on) }
         controlWindow.onToggleRaidSuite = { [weak self] on in self?.setRaidSuiteEnabled(on) }
         controlWindow.onToggleStanceWatchdog = { [weak self] on in self?.setStanceWatchdogEnabled(on) }
-        controlWindow.onOpenPullRecap = { [weak self] in self?.openPullRecapWindow() }
+        controlWindow.onOpenPullRecap = { [weak self] in self?.openPullRecapWindow(initialTab: 0) }
+        controlWindow.onToggleRotationCoach = { [weak self] on in self?.setRotationCoachEnabled(on) }
+        controlWindow.onStartOpenerDrill = { [weak self] job in self?.startOpenerDrill(forJob: job) }
+        controlWindow.onStopOpenerDrill = { [weak self] in self?.nativeEngine.rotationCoach.stopOpenerDrill() }
+        controlWindow.onOpenRotationReport = { [weak self] in self?.openPullRecapWindow(initialTab: 1) }
         controlWindow.onReplayTestFight = { [weak self] in self?.runReplayTestFight() }
         controlWindow.onRebuildIR = { [weak self] in self?.rebuildIRFromDisk() }
         controlWindow.onWindowVisibilityChanged = { [weak self] visible in
@@ -1068,19 +1175,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nativeEngine.combatSuite.stanceWatchdogEnabled = enabled
     }
 
-    @objc private func openPullRecapWindow() {
+    private func setRotationCoachEnabled(_ enabled: Bool) {
+        config.rotationCoachEnabled = enabled
+        config.save()
+        nativeEngine.rotationCoach.enabled = enabled
+        proxyManager.syncTrackSelf(enabled: enabled, playerId: nil)
+        updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
+    }
+
+    private func startOpenerDrill(forJob job: String?) {
+        if !config.resolvedRotationCoachEnabled {
+            setRotationCoachEnabled(true)
+            syncControlWindow()
+        }
+        _ = nativeEngine.rotationCoach.startOpenerDrill(forJob: job)
+        updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
+    }
+
+    @objc private func openPullRecapMenuAction() {
+        openPullRecapWindow(initialTab: 0)
+    }
+
+    @objc private func openRotationReportMenuAction() {
+        openPullRecapWindow(initialTab: 1)
+    }
+
+    private func openPullRecapWindow(initialTab: Int = 0) {
         if pullRecapController == nil {
             let ctrl = PullRecapWindowController()
             ctrl.onClearHistory = { [weak self] in
                 guard let self else { return }
                 self.nativeEngine.combatSuite.clearHistory()
-                ctrl.refresh(deaths: [], oopsy: [])
+                self.nativeEngine.rotationCoach.clearHistory()
+                ctrl.refresh(deaths: [], oopsy: [], rotationReports: [])
             }
             pullRecapController = ctrl
         }
+        pullRecapController?.selectTab(initialTab)
         pullRecapController?.refresh(
             deaths: nativeEngine.combatSuite.deathRecaps,
-            oopsy: Array(nativeEngine.combatSuite.oopsyByPlayer.values)
+            oopsy: Array(nativeEngine.combatSuite.oopsyByPlayer.values),
+            rotationReports: nativeEngine.rotationCoach.allReportsIncludingLive()
         )
         NSApp.activate(ignoringOtherApps: true)
         pullRecapController?.showWindow(nil)
@@ -1088,7 +1223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Replays a real Dawntrail *the Clyteum* (Zone 1345) Eye of the Scorpion boss sequence
-    /// through NativeEngine -> Native HUD + AVSpeechSynthesizer so the user can test Phase 3 live.
+    /// through NativeEngine -> Native HUD + Raid Suite + Rotation Coach (PCT Opener Drill preview).
     private func runReplayTestFight() {
         replayTasks.forEach { $0.cancel() }
         replayTasks.removeAll()
@@ -1097,21 +1232,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if config.resolvedRaidSuiteEnabled {
             raidSuiteController.show()
         }
+        if config.resolvedRotationCoachEnabled {
+            rotationCoachController.setUserVisible(true)
+            rotationCoachController.setAutoHidden(false)
+            _ = nativeEngine.rotationCoach.startOpenerDrill(forJob: "PCT")
+        }
 
         let script: [(Double, String)] = [
             (0.0, "01|2026-12-19T13:15:10Z|541|the Clyteum|h"),
             (0.1, "02|2026-12-19T13:15:10Z|1048311F|Test Player|h"),
+            (0.15, "03|2026-12-19T13:15:10Z|1048311F|Test Player|2A|64|0|0|0|0|100000|100000"),
+            (0.2, "260|2026-12-19T13:15:10Z|1|1|1|1"),
             (0.3, "41|2026-12-19T13:15:14Z|80030068|7DC|02|1583|0F|h"),
-            (0.6, "21|2026-12-19T13:15:15Z|10483120|Test Picto|8773|Starry Muse|10483120|Test Picto|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
-            (0.9, "21|2026-12-19T13:15:16Z|1048311F|Test Tank|1D6F|Reprisal|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
+            (0.5, "21|2026-12-19T13:15:14Z|1048311F|Test Player|8780|Rainbow Drip|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
+            (0.9, "21|2026-12-19T13:15:16Z|1048311E|Test Tank|1D6F|Reprisal|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (1.2, "20|2026-12-19T13:15:19Z|40001438|Eye of the Scorpion|BF00|Eyes on Me|40001438|Eye of the Scorpion|4.7|-615.0|575.0|0.0|0.0"),
+            (2.0, "21|2026-12-19T13:15:17Z|1048311F|Test Player|875A|Fire in Red|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (2.4, "26|2026-12-19T13:15:21Z|38E|Doom|10.0|40001438|Eye of the Scorpion|10483121|Test DPS|00"),
+            (2.8, "21|2026-12-19T13:15:18Z|1048311F|Test Player|876E|Pom Muse|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (3.4, "20|2026-12-19T13:15:23Z|40001438|Eye of the Scorpion|C3FF|Petrifying Beam|40001438|Eye of the Scorpion|4.0|-615.0|555.0|0.0|0.0"),
+            (3.7, "21|2026-12-19T13:15:19Z|1048311F|Test Player|8772|Striking Muse|1048311F|Test Player|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
+            (4.5, "21|2026-12-19T13:15:20Z|1048311F|Test Player|8769|Wing Motif|1048311F|Test Player|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (4.8, "20|2026-12-19T13:15:24Z|10483122|Test Healer|7D|Raise|10483121|Test DPS|6.0|0|0|0|0"),
+            (5.3, "21|2026-12-19T13:15:21Z|1048311F|Test Player|8773|Starry Muse|1048311F|Test Player|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (5.8, "20|2026-12-19T13:15:25Z|40001438|Eye of the Scorpion|BEFD|Motion Scanner|40001438|Eye of the Scorpion|4.0|-615.0|575.0|0.0|0.0"),
+            (6.1, "21|2026-12-19T13:15:22Z|1048311F|Test Player|877B|Subtractive Palette|1048311F|Test Player|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
+            (7.1, "21|2026-12-19T13:15:23Z|1048311F|Test Player|8776|Hammer Stamp|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (7.8, "26|2026-12-19T13:15:28Z|1447|Motion Tracker|4.0|E0000000||1048311F|Test Player|00"),
             (10.2, "20|2026-12-19T13:15:32Z|40001438|Eye of the Scorpion|BF05|Penetrator Missile|1048311F|Test Player|5.0|-615.0|575.0|0.0|0.0"),
             (12.6, "20|2026-12-19T13:15:36Z|40001438|Eye of the Scorpion|BF03|Anti-personnel Missile|1048311F|Test Player|5.0|-615.0|575.0|0.0|0.0"),
+            (15.5, "260|2026-12-19T13:15:41Z|0|0|0|0"),
             (16.0, "33|2026-12-19T13:15:42Z|80030068|4000000F|00|00|00|00"),
         ]
 
@@ -1189,9 +1339,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cactbotCfgItem.target = self
         menu.addItem(cactbotCfgItem)
 
-        let recapItem = NSMenuItem(title: "Death Recap & Oopsy Lite...", action: #selector(openPullRecapWindow), keyEquivalent: "")
+        let recapItem = NSMenuItem(title: "Death Recap & Oopsy Lite...", action: #selector(openPullRecapMenuAction), keyEquivalent: "")
         recapItem.target = self
         menu.addItem(recapItem)
+
+        let coachReportItem = NSMenuItem(title: "Rotation Coach Report Card...", action: #selector(openRotationReportMenuAction), keyEquivalent: "")
+        coachReportItem.target = self
+        menu.addItem(coachReportItem)
         menu.addItem(.separator())
 
         lockToggleItem = NSMenuItem(
@@ -1298,6 +1452,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nativeDpsController.setOpacity(config.resolvedDPSOpacity)
         raidSuiteController.setLocked(isLocked)
         raidSuiteController.setOpacity(config.resolvedRaidSuiteOpacity)
+        rotationCoachController.setLocked(isLocked)
+        rotationCoachController.setOpacity(config.resolvedRotationCoachOpacity)
         nativeDpsController.setDisplayOptions(
             autoHideOutOfCombat: config.resolvedDPSAutoHideOutOfCombat,
             showHPS: config.resolvedDPSShowHPS
@@ -1423,6 +1579,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             raidSuiteController.hide()
         }
 
+        let showCoach = config.resolvedRotationCoachEnabled || isReplayingTest
+        rotationCoachController.setUserVisible(showCoach)
+        rotationCoachController.setAutoHidden(!shouldShow)
+
         for (id, ctrl) in controllers {
             let isRaidboss = id == "cactbot-raidboss"
             // In hybrid mode, if the active zone is pure-native, hide duplicate WKWebView raidboss!
@@ -1452,6 +1612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nativeHudController.setLocked(isLocked)
         nativeDpsController.setLocked(isLocked)
         raidSuiteController.setLocked(isLocked)
+        rotationCoachController.setLocked(isLocked)
         syncControlWindow()
         updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
     }

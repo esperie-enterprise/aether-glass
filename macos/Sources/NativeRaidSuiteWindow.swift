@@ -393,21 +393,25 @@ final class NativeRaidSuiteWindowController: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { onFrameChanged?(panel.frame) }
 }
 
-// MARK: - Priority 3: Pull & Death Recap ("What-If Mitigation") + Oopsy Lite Window
+// MARK: - Priority 3 & Rotation Coach: Pull Recap ("What-If Mit" + Oopsy Lite + XIVAnalysis Lite) Window
 
 @MainActor
 final class PullRecapWindowController: NSWindowController {
+    private let tabControl = NSSegmentedControl(labels: ["Death Recap & Oopsy Lite", "Rotation Coach (XIVAnalysis Lite)"], trackingMode: .selectOne, target: nil, action: nil)
     private let textView = NSTextView()
+    private var cachedDeaths: [DeathRecapEntry] = []
+    private var cachedOopsy: [PlayerOopsyStats] = []
+    private var cachedReports: [PullRotationReport] = []
     var onClearHistory: (() -> Void)?
 
     init() {
         let win = NSWindow(
-            contentRect: NSRect(x: 240, y: 200, width: 620, height: 520),
+            contentRect: NSRect(x: 240, y: 200, width: 660, height: 540),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "AetherGlass — Death Recap (What-If Mit) & Oopsy Lite"
+        win.title = "AetherGlass — Pull Recap & Rotation Coach"
         win.isReleasedWhenClosed = false
         win.appearance = NSAppearance(named: .darkAqua)
         super.init(window: win)
@@ -419,11 +423,11 @@ final class PullRecapWindowController: NSWindowController {
     private func buildUI() {
         guard let content = window?.contentView else { return }
 
-        let header = NSTextField(labelWithString: "Death Recap ('What-If Mitigation') & Per-Pull Mistake Tracker (Oopsy Lite)")
-        header.font = NSFont.systemFont(ofSize: 13, weight: .bold)
-        header.textColor = NSColor(calibratedRed: 0.55, green: 0.90, blue: 1.0, alpha: 1.0)
-        header.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(header)
+        tabControl.selectedSegment = 0
+        tabControl.target = self
+        tabControl.action = #selector(handleTabChange)
+        tabControl.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(tabControl)
 
         let clearBtn = NSButton(title: "Clear Session History", target: self, action: #selector(handleClear))
         clearBtn.bezelStyle = .rounded
@@ -446,23 +450,47 @@ final class PullRecapWindowController: NSWindowController {
         scroll.documentView = textView
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            clearBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            tabControl.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            tabControl.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
+            clearBtn.centerYAnchor.constraint(equalTo: tabControl.centerYAnchor),
             clearBtn.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
 
-            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
+            scroll.topAnchor.constraint(equalTo: tabControl.bottomAnchor, constant: 10),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
             scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
         ])
     }
 
+    func selectTab(_ index: Int) {
+        tabControl.selectedSegment = max(0, min(1, index))
+        renderCurrentTab()
+    }
+
+    @objc private func handleTabChange() {
+        renderCurrentTab()
+    }
+
     @objc private func handleClear() {
         onClearHistory?()
     }
 
-    func refresh(deaths: [DeathRecapEntry], oopsy: [PlayerOopsyStats]) {
+    func refresh(deaths: [DeathRecapEntry], oopsy: [PlayerOopsyStats], rotationReports: [PullRotationReport] = []) {
+        cachedDeaths = deaths
+        cachedOopsy = oopsy
+        cachedReports = rotationReports
+        renderCurrentTab()
+    }
+
+    private func renderCurrentTab() {
+        if tabControl.selectedSegment == 1 {
+            renderRotationReports()
+        } else {
+            renderDeathsAndOopsy()
+        }
+    }
+
+    private func renderDeathsAndOopsy() {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss"
 
@@ -470,10 +498,10 @@ final class PullRecapWindowController: NSWindowController {
         out += "═══════════════════════════════════════════════════════════════\n"
         out += "  OOPSY LITE — AVOIDABLE MISTAKES & INTERRUPTS\n"
         out += "═══════════════════════════════════════════════════════════════\n"
-        if oopsy.isEmpty {
+        if cachedOopsy.isEmpty {
             out += "  No avoidable Vuln Ups, Damage Downs, Deaths, or Interrupts yet.\n"
         } else {
-            let sorted = oopsy.sorted {
+            let sorted = cachedOopsy.sorted {
                 ($0.deaths * 10 + $0.vulnUps + $0.damageDowns) > ($1.deaths * 10 + $1.vulnUps + $1.damageDowns)
             }
             out += "  " + "Player".padding(toLength: 20, withPad: " ", startingAt: 0) + "  Deaths   Vulns   DmgDn     Int\n"
@@ -487,10 +515,10 @@ final class PullRecapWindowController: NSWindowController {
         out += "\n═══════════════════════════════════════════════════════════════\n"
         out += "  DEATH RECAP & 'WHAT-IF MITIGATION' ANALYSIS\n"
         out += "═══════════════════════════════════════════════════════════════\n"
-        if deaths.isEmpty {
+        if cachedDeaths.isEmpty {
             out += "  No deaths recorded this session.\n"
         } else {
-            for (idx, d) in deaths.enumerated() {
+            for (idx, d) in cachedDeaths.enumerated() {
                 out += "\n#\(idx + 1) [\(df.string(from: d.timestamp))]  \(d.victimName)\n"
                 out += "  Fatal Hit : \(d.fatalAbility) (\(d.fatalSource)) — \(CombatSuiteTracker.formatHP(d.fatalDamage)) [\(d.damageType.rawValue)]\n"
                 if d.hpBefore > 0 {
@@ -506,6 +534,64 @@ final class PullRecapWindowController: NSWindowController {
                     for h in d.recentHits {
                         out += "    • [\(df.string(from: h.timestamp))] \(h.abilityName) (\(h.sourceName)): -\(CombatSuiteTracker.formatHP(h.damage)) [\(h.damageType.rawValue)]\n"
                     }
+                }
+            }
+        }
+        textView.string = out
+    }
+
+    private func renderRotationReports() {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+
+        var out = ""
+        out += "═══════════════════════════════════════════════════════════════\n"
+        out += "  ROTATION COACH — LOCAL 'XIVANALYSIS LITE' REPORT CARD\n"
+        out += "═══════════════════════════════════════════════════════════════\n"
+        if cachedReports.isEmpty {
+            out += "\n  No pull or striking dummy reports yet.\n"
+            out += "  Start hitting a striking dummy or pull a boss with Rotation Coach\n"
+            out += "  enabled (or click 'Replay Test Fight' in the Control Panel).\n"
+        } else {
+            for (idx, r) in cachedReports.enumerated() {
+                let mins = Int(r.durationSeconds) / 60
+                let secs = Int(r.durationSeconds) % 60
+                out += "\n#\(idx + 1) [\(df.string(from: r.timestamp))]  [\(r.job)] \(r.zoneName)  (\(mins)m \(secs)s)  —  GRADE: \(r.grade)\n"
+                out += "  -------------------------------------------------------------\n"
+                out += String(format: "  ABC GCD Uptime : %5.1f%%  (%d GCDs, %.1fs dead time)\n", r.gcdUptimePct, r.gcdCount, r.deadGCDSeconds)
+                out += String(format: "  oGCD Weaving   : %d clip(s)  (worst: +%.2fs)\n", r.weaveClipCount, r.worstClipSeconds)
+                if r.burstTotalMajorCDs > 0 {
+                    let syncPct = Double(r.burstAlignedCount) / Double(r.burstTotalMajorCDs) * 100.0
+                    out += String(format: "  2-Min Sync     : %d / %d major CDs inside raid buffs (%.0f%%)\n", r.burstAlignedCount, r.burstTotalMajorCDs, syncPct)
+                }
+                if r.brokenCombos > 0 || r.expiredProcs > 0 {
+                    out += "  Combo / Procs  : \(r.brokenCombos) broken combo(s), \(r.expiredProcs) expired proc(s)\n"
+                }
+                if let drill = r.openerDrillSummary {
+                    out += "  Opener Drill   : \(drill)\n"
+                }
+
+                if !r.cooldownRows.isEmpty {
+                    out += "\n  Cooldown Efficiency:\n"
+                    out += "    " + "Skill".padding(toLength: 18, withPad: " ", startingAt: 0) + "  Uses    Avg Drift   Total Drift\n"
+                    for c in r.cooldownRows {
+                        let padded = String(c.name.prefix(18)).padding(toLength: 18, withPad: " ", startingAt: 0)
+                        let usesStr = "\(c.uses)/\(c.possibleUses)".padding(toLength: 7, withPad: " ", startingAt: 0)
+                        out += String(format: "    %@  %@  +%5.1fs      +%5.1fs\n", padded as NSString, usesStr as NSString, c.avgDriftSeconds, c.totalDriftSeconds)
+                    }
+                }
+
+                if !r.dotRows.isEmpty {
+                    out += "\n  DoT / Self-Buff Uptime:\n"
+                    for d in r.dotRows {
+                        let padded = String(d.name.prefix(20)).padding(toLength: 20, withPad: " ", startingAt: 0)
+                        out += String(format: "    %@  %5.1f%%  (dropped %.1fs, %d early clips)\n", padded as NSString, d.uptimePct, d.droppedSeconds, d.earlyClips)
+                    }
+                }
+
+                out += "\n  TOP FIXES FOR NEXT PULL:\n"
+                for (fIdx, fix) in r.topFixes.enumerated() {
+                    out += "    \(fIdx + 1). \(fix)\n"
                 }
             }
         }

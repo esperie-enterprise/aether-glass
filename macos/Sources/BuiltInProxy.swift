@@ -52,7 +52,7 @@ enum LogFilter {
         id.count == 8 && id.hasPrefix("10")
     }
 
-    static func shouldForwardFields(_ fields: [String]) -> Bool {
+    static func shouldForwardFields(_ fields: [String], selfPlayerId: String? = nil) -> Bool {
         guard let code = fields.first else { return true }
         if droppedLineTypes.contains(code) { return false }
 
@@ -61,6 +61,9 @@ enum LogFilter {
             return fields.count > 2 && keptChatCodes.contains(fields[2])
         case "20":
             if fields.count > 2 && isPlayerId(fields[2]) {
+                if let pid = selfPlayerId, fields[2].caseInsensitiveCompare(pid) == .orderedSame {
+                    return true
+                }
                 return fields.count > 4 && keptPlayerCasts.contains(fields[4])
             }
             return true
@@ -68,11 +71,20 @@ enum LogFilter {
             return !(fields.count > 2 && isPlayerId(fields[2]))
         case "21", "22":
             if fields.count > 2 && isPlayerId(fields[2]) {
+                if let pid = selfPlayerId, fields[2].caseInsensitiveCompare(pid) == .orderedSame {
+                    return true
+                }
                 return fields.count > 4 && keptPlayerAbilities.contains(fields[4])
             }
             return true
         case "26", "30":
             if fields.count > 5 && isPlayerId(fields[5]) {
+                if let pid = selfPlayerId {
+                    if fields[5].caseInsensitiveCompare(pid) == .orderedSame
+                        || (fields.count > 7 && fields[7].caseInsensitiveCompare(pid) == .orderedSame) {
+                        return true
+                    }
+                }
                 return fields.count > 2 && keptPlayerEffects.contains(fields[2])
             }
             return true
@@ -89,11 +101,11 @@ enum LogFilter {
         }
     }
 
-    static func shouldForwardRawLine(_ raw: String) -> Bool {
+    static func shouldForwardRawLine(_ raw: String, selfPlayerId: String? = nil) -> Bool {
         var fields: [String] = []
-        fields.reserveCapacity(7)
+        fields.reserveCapacity(8)
         var start = raw.startIndex
-        while fields.count < 7 {
+        while fields.count < 8 {
             if let pipe = raw[start...].firstIndex(of: "|") {
                 fields.append(String(raw[start..<pipe]))
                 start = raw.index(after: pipe)
@@ -102,10 +114,10 @@ enum LogFilter {
                 break
             }
         }
-        return shouldForwardFields(fields)
+        return shouldForwardFields(fields, selfPlayerId: selfPlayerId)
     }
 
-    /// Zero-JSON-allocation fast path extracting the first 6 string items from `"line":[...]`
+    /// Zero-JSON-allocation fast path extracting the first 8 string items from `"line":[...]`
     /// directly over UTF-8 bytes (~10x faster than JSONSerialization on the 90% dropped lines).
     private static func fastExtractLineFields(from text: String) -> [String]? {
         let utf8 = text.utf8
@@ -113,9 +125,9 @@ enum LogFilter {
         var idx = lineRange.upperBound
         let end = text.endIndex
         var fields: [String] = []
-        fields.reserveCapacity(6)
+        fields.reserveCapacity(8)
 
-        while fields.count < 6 && idx < end {
+        while fields.count < 8 && idx < end {
             while idx < end && (utf8[idx] == 32 || utf8[idx] == 44 || utf8[idx] == 9) {
                 idx = utf8.index(after: idx)
             }
@@ -138,12 +150,32 @@ enum LogFilter {
         return fields.isEmpty ? nil : fields
     }
 
-    static func evaluateWSMessage(_ text: String) -> (forward: Bool, wasLogLine: Bool) {
+    static func extractPrimaryPlayerId(from text: String) -> String? {
+        guard text.contains("ChangePrimaryPlayer") || text.contains("\"02\"") else { return nil }
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = obj["type"] as? String
+        else { return nil }
+        if type == "ChangePrimaryPlayer" {
+            if let num = obj["charID"] as? Int, num > 0 {
+                return String(format: "%08X", num)
+            }
+        } else if type == "LogLine", let arr = obj["line"] as? [Any],
+                  (arr.first as? String) == "02",
+                  arr.count > 2,
+                  let hex = arr[2] as? String,
+                  isPlayerId(hex) {
+            return hex.uppercased()
+        }
+        return nil
+    }
+
+    static func evaluateWSMessage(_ text: String, selfPlayerId: String? = nil) -> (forward: Bool, wasLogLine: Bool) {
         guard text.contains("\"LogLine\"") else { return (true, false) }
 
         // Fast zero-JSON path for standard OverlayPlugin `{"type":"LogLine","line":[...]}` messages
         if text.contains("\"type\":\"LogLine\""), let fields = fastExtractLineFields(from: text) {
-            return (shouldForwardFields(fields), true)
+            return (shouldForwardFields(fields, selfPlayerId: selfPlayerId), true)
         }
 
         guard let data = text.data(using: .utf8),
@@ -154,11 +186,11 @@ enum LogFilter {
         }
 
         if let arr = obj["line"] as? [Any] {
-            let fields = arr.prefix(6).map { ($0 as? String) ?? "" }
-            return (shouldForwardFields(fields), true)
+            let fields = arr.prefix(8).map { ($0 as? String) ?? "" }
+            return (shouldForwardFields(fields, selfPlayerId: selfPlayerId), true)
         }
         if let raw = obj["rawLine"] as? String {
-            return (shouldForwardRawLine(raw), true)
+            return (shouldForwardRawLine(raw, selfPlayerId: selfPlayerId), true)
         }
         return (true, true)
     }
@@ -190,6 +222,8 @@ final class BuiltInProxy: @unchecked Sendable {
     private var totalLogLines: UInt64 = 0
     private var forwardedLogLines: UInt64 = 0
     private var droppedLogLines: UInt64 = 0
+    private var trackSelf: Bool = true
+    private var primaryPlayerId: String?
 
     init(
         port: Int,
@@ -211,6 +245,30 @@ final class BuiltInProxy: @unchecked Sendable {
         self.interceptTTS = interceptTTS
         self.onInterceptTTS = onInterceptTTS
         self.onFilteredEvent = onFilteredEvent
+    }
+
+    func updateTrackSelf(enabled: Bool, playerId: String? = nil) {
+        lock.lock()
+        trackSelf = enabled
+        if let pid = playerId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           pid.count == 8, pid.hasPrefix("10") {
+            primaryPlayerId = pid
+        }
+        lock.unlock()
+    }
+
+    fileprivate func activeSelfPlayerId(updatingFrom text: String) -> String? {
+        if let extracted = LogFilter.extractPrimaryPlayerId(from: text) {
+            lock.lock()
+            primaryPlayerId = extracted
+            let res = trackSelf ? extracted : nil
+            lock.unlock()
+            return res
+        }
+        lock.lock()
+        let res = trackSelf ? primaryPlayerId : nil
+        lock.unlock()
+        return res
     }
 
     fileprivate func dispatchFilteredEvent(_ text: String) {
@@ -416,6 +474,30 @@ final class BuiltInProxy: @unchecked Sendable {
             """
             sendHTTPResponse(conn: conn, status: "200 OK", contentType: "application/json", body: Data(json.utf8))
             return
+        }
+        if path == "/config" || path.hasPrefix("/config?") {
+            if let comps = URLComponents(string: "http://127.0.0.1\(path)"), let items = comps.queryItems {
+                var newEnabled: Bool?
+                var newPid: String?
+                for item in items {
+                    if item.name == "track_self", let v = item.value?.lowercased() {
+                        newEnabled = (v == "1" || v == "true" || v == "yes" || v == "on")
+                    } else if item.name == "player_id", let v = item.value {
+                        newPid = v
+                    }
+                }
+                lock.lock()
+                if let e = newEnabled { trackSelf = e }
+                if let p = newPid?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), p.count == 8, p.hasPrefix("10") {
+                    primaryPlayerId = p
+                }
+                let curEnabled = trackSelf
+                let curPid = primaryPlayerId
+                lock.unlock()
+                let pidJson = curPid.map { "\"\($0)\"" } ?? "null"
+                sendHTTPResponse(conn: conn, status: "200 OK", contentType: "application/json", body: Data("{\"track_self\":\(curEnabled),\"player_id\":\(pidJson)}".utf8))
+                return
+            }
         }
 
         if path.hasPrefix("/cactbot/") || path == "/cactbot" {
@@ -663,7 +745,8 @@ private final class BuiltInWSSession: @unchecked Sendable {
                 switch msg {
                 case .string(let text):
                     if self.applyFilter {
-                        let (forward, wasLog) = LogFilter.evaluateWSMessage(text)
+                        let selfPid = self.proxy?.activeSelfPlayerId(updatingFrom: text)
+                        let (forward, wasLog) = LogFilter.evaluateWSMessage(text, selfPlayerId: selfPid)
                         if wasLog {
                             self.proxy?.recordFilteredLog(forwarded: forward)
                             if !forward {
