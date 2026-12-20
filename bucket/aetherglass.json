@@ -1,12 +1,12 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Native zero-CEF FFXIV Raidboss HUD, DPS Meter, and O(1) Rust Pre-Filter Proxy",
   "homepage": "https://github.com/esperie-enterprise/aether-glass",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/esperie-enterprise/aether-glass/releases/download/v1.1.0/AetherGlass-Windows-x64.zip",
-      "hash": "e2de38f9ef54387281d99603abd1017bb1469666f3613eca4b57f46db6f4d4bc"
+      "url": "https://github.com/esperie-enterprise/aether-glass/releases/download/v1.2.0/AetherGlass-Windows-x64.zip",
+      "hash": "ed37a7d58c01712858c52dba3ea0fdc552dd59cb99a6d666a0212f9135b4fda8"
     }
   },
   "bin": "AetherGlass.exe",
