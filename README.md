@@ -11,9 +11,9 @@
 [![Release CI](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml/badge.svg)](https://github.com/esperie-enterprise/aether-glass/actions/workflows/release.yml)
 
 **Eliminate Chromium, Electron, and Wine CEF from your Final Fantasy XIV raids forever.**  
-Native Metal/CoreAnimation (`macOS`) & Direct Win32 Layered (`Windows`) Raidboss HUD, Job-Colored DPS Meter, Native OS TTS + PCM Chimes, and a Zero-Regex `O(1)` Rust Pre-Filter Proxy.
+Native Metal/CoreAnimation (`macOS`) & Direct Win32 Layered (`Windows`) Raidboss HUD, Job-Colored DPS Meter, Native Combat Suite, Rotation Coach, OS TTS + PCM Chimes, and a Zero-Regex `O(1)` Rust Pre-Filter Proxy.
 
-[Screenshots](#-visual-showcase) • [Performance vs De-Facto Apps](#-performance-comparison-vs-de-facto-apps) • [macOS Install](#-macos-installation-xiv-on-mac--iinact) • [Windows Install](#-windows-installation-act--overlayplugin-wsserver) • [Architecture](#-architecture) • [Specs](specs/README.md)
+[Screenshots](#-visual-showcase) • [Combat Suite & Rotation Coach](#-native-combat-suite--rotation-coach-v100--v110) • [Performance](#-performance-comparison-vs-de-facto-apps) • [macOS Install](#-macos-installation-xiv-on-mac--iinact) • [Windows Install](#-windows-installation-act--overlayplugin-wsserver) • [Architecture](#-architecture) • [Specs](specs/INDEX.md)
 
 </div>
 
@@ -53,12 +53,26 @@ Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** aro
 
 <br/>
 
-### Live macOS Control Panel (`v0.9.x`)
-*Real screenshot captured live alongside FFXIV on Apple Silicon: Rust `aether-proxy` connected, `Native Only (Zero WebKit)` active across 427 zones, live drop telemetry, 24-man Native DPS toggles, TTS voice picker, audio chimes, and one-click `Replay Test Fight` & `Rebuild IR`.*
+### Live macOS Control Panel
+*Native Apple Silicon control panel: Rust `aether-proxy` connected, `Native Only (Zero WebKit)` active across 427 zones, live drop telemetry, 24-man Native DPS toggles, Combat Suite & Rotation Coach controls (`Boss Castbar`, `Raid Suite`, `Stance Watchdog`, `Death & Oopsy`, `Opener Drill`, `Report Card`), TTS voice picker, audio chimes, and one-click `Replay Test Fight` & `Rebuild IR`.*
 
 <div align="center">
   <img src="docs/screenshots/control-panel.png" alt="AetherGlass macOS Control Panel Live Screenshot" width="520" />
 </div>
+
+---
+
+## 🛡 Native Combat Suite & Rotation Coach (`v1.0.0` – `v1.1.0`)
+
+All combat intelligence and training modules run natively with **zero game hooks** and **`0.0%` idle CPU**:
+
+| Native Surface | What It Shows | How to Use |
+| :--- | :--- | :--- |
+| **Boss Castbar** *(in Raidboss HUD)* | 30 Hz progress bar + `0.1s` countdown + IR-backed badges (`INTERRUPT!`, `TANKBUSTER`, `RAIDWIDE`, `GAZE`, `DONUT / IN`, `GET OUT`, `CLEAVE`, `KNOCKBACK`) | Automatic during fights; toggle via **Boss Castbar** in Control Panel |
+| **Raid Suite HUD** *(floating overlay)* | Top-priority **Esuna & Rez Triage** (cleansable debuffs, live `Healer → Target` Raise casts, KO alerts) + **14 2-Min Raid Buffs** + **20 Party Mitigations** | Press `⌃⌥⌘L` to dock right beside your FFXIV Party List; stays invisible when empty |
+| **Rotation Coach HUD** *(floating strip)* | **Mode 1:** 4-card Opener & Striking Dummy Drill (`SGE`, `PLD`, `PCT` 7.x openers, `S–C` grades) · **Mode 2:** Live ABC GCD Uptime %, DoT/Buff refresh alerts, 21-job CD drift nudges, 2-min burst cues, combo/proc watch | Press `⌃⌥⌘L` to place above hotbars; pick **`Drill: Auto / SGE / PLD / PCT`** + **`Start / Reset Drill`** |
+| **Pull Recap Window** *(dual-tab)* | **Tab 1 — Death Recap & Oopsy Lite:** ACT hex damage decode, overkill, active vs. missing mits, concrete *"What-If Mitigation"* verdicts, per-player Vulns/DmgDn/Deaths/Interrupts · **Tab 2 — Rotation Coach (XIVAnalysis Lite):** Grade (`S–D`), CD drift table, DoT uptime, **Top 3 Concrete Fixes** | Click **`Death & Oopsy`** or **`Report Card`** in Control Panel or `✨` menu bar anytime |
+| **Stance Watchdog & Esuna TTS** | Pull-start alert for missing Tank Stance / `Kardia` / `Closed Position` + Healer/BRD voice callouts for `CanDispel=true` debuffs | Automatic; toggle via **Stance Watchdog** in Control Panel |
 
 ---
 
@@ -114,13 +128,13 @@ flowchart LR
     end
 
     subgraph PROXY["O(1) Rust Proxy & Trigger Core (127.0.0.1:10502)"]
-        FILT["Zero-Regex O(1) Filter\n85–94.7% Noise Dropped"]
+        FILT["Zero-Regex O(1) Filter\n85–94.7% Noise Dropped\n+0.6% Dynamic track_self"]
         ENG["427-Zone Split IR Engine\nNative + O(1)-Guarded JS\nParty/Job/Combatants + Timelines"]
         DPS["CombatData DPS Parser\n24-Man Job-Colored Stats"]
     end
 
     subgraph HOSTS["Zero-CEF Native Overlay Hosts"]
-        MAC_UI["macOS: AetherGlass.app\nAppKit + CoreAnimation HUD & DPS\nAVSpeech TTS + PCM Chimes + Hybrid WKWebView"]
+        MAC_UI["macOS: AetherGlass.app\nAppKit + CoreAnimation HUD, DPS,\nCombat Suite & Rotation Coach\nAVSpeech TTS + PCM Chimes"]
         WIN_UI["Windows: AetherGlass.exe\nPure-Rust Win32 Layered HUD & DPS\nSAPI 5 COM TTS + PCM Chimes + System Tray"]
     end
 
@@ -137,7 +151,7 @@ flowchart LR
 ### Key Architectural Highlights
 - **v2 Per-Zone Split IR (`427` Zones, ARR → Dawntrail 7.5):** Compiled once from cactbot via [`scripts/compile_cactbot_ir.py`](scripts/compile_cactbot_ir.py) with multi-zone array `zoneId: [...]`, `mergeWithUpstream: true`, and `timelineTriggers` support. On boot, AetherGlass reads only `ir/index.json` (**43 KB**); individual zone files (`ir/zones/<zoneId>.json`) are lazy-loaded in `< 2 ms` only when you zone into a duty.
 - **Full Game-Wide Coverage (`403/427` Zones 100% Native + Embedded JS):** Static triggers (`3,420`) run with zero JS overhead; stateful mechanics (`9,633`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) alongside `143` pre-cast `timelineTriggers`—spanning **13,196 total triggers** and **49,587 timeline entries** with live `getCombatants` tracking, true two-phase `delaySeconds`, and **0 errors** across a full dynamic dry-run of all `9,633` JS triggers.
-- **100% Backward-Compatible Proxy Endpoints:** Even if you run a custom third-party overlay alongside AetherGlass, the local proxy exposes `/ws` (filtered), `/ws/raw` (unfiltered), `/MiniParse` (Kagerou), `/hud` (native HUD events), `/stats` (live telemetry), and `/cactbot/*` (optional offline static hosting).
+- **100% Backward-Compatible Proxy Endpoints:** Even if you run a custom third-party overlay alongside AetherGlass, the local proxy exposes `/ws` (filtered), `/ws/raw` (unfiltered), `/MiniParse` (Kagerou), `/hud` (native HUD events), `/stats` (live telemetry), `/config` (dynamic `track_self` local-player rotation toggle), and `/cactbot/*` (optional offline static hosting).
 
 ---
 
@@ -187,8 +201,8 @@ All bundled packs merge cleanly alongside upstream cactbot via `mergeWithUpstrea
 1. Verify **IINACT** has OverlayPlugin WSServer running on `127.0.0.1:10501` (IINACT's default).
 2. Open **`/Applications/AetherGlass.app`** — click the **crystal icon** in the macOS menu bar.
 3. In the Control Panel, select **`Native Only (Zero WebKit)`** (or **`Hybrid`** for automatic WKWebView fallback) and enable **`Native DPS Meter`**.
-4. Press **`⌃⌥⌘L`** (or click **Unlock Overlays**) to drag & resize the Raidboss HUD and DPS Meter, then press **`⌃⌥⌘L`** again to lock click-through.
-5. Click **`Replay Test Fight`** to preview live callouts, timeline bars, PCM chimes, and macOS TTS without even queuing into a duty!
+4. Press **`⌃⌥⌘L`** (or click **Unlock Overlays**) to drag & resize the **Raidboss HUD**, **DPS Meter**, **Raid Suite** (beside your Party List), and **Rotation Coach** (above your hotbars), then press **`⌃⌥⌘L`** again to lock click-through.
+5. Click **`Replay Test Fight`** to preview live callouts, Boss Castbar, Raid Suite (`Starry Muse`, `Reprisal`, `Doom`, `Raise`), **PCT** Opener Drill, timeline bars, PCM chimes, and macOS TTS without even queuing into a duty—or click **`Start / Reset Drill`** on a striking dummy and inspect your **`Report Card`** / **`Death & Oopsy`** recap afterward!
 6. *(Recommended)* In FFXIV, run `/xlplugins` and **disable Browsingway** (and close Bunny HUD) to immediately reclaim ~800 MB – 1.5 GB of RAM.
 
 ---
@@ -253,12 +267,16 @@ See [`windows/README.md`](windows/README.md) for full Windows details.
   "proxyPort": 10502,
   "raidbossMode": "native",
   "nativeDPSEnabled": true,
-  "nativeDPSHideOutOfCombat": true,
-  "nativeDPSShowHPS": false,
-  "nativeTTSEnabled": true,
-  "nativeChimesEnabled": true,
+  "dpsAutoHideOutOfCombat": true,
+  "dpsShowHPS": false,
+  "bossCastbarEnabled": true,
+  "raidSuiteEnabled": true,
+  "stanceWatchdogEnabled": true,
+  "esunaTTSHintEnabled": true,
+  "rotationCoachEnabled": true,
+  "nativeTTS": true,
+  "nativeChimes": true,
   "autoHideWhenInactive": true,
-  "launchAtLogin": false,
   "staticCactbotDir": null
 }
 ```
@@ -305,7 +323,7 @@ Every architecture decision, wire protocol invariant, filter rule, and platform 
 
 | Spec | Scope | Status |
 | :--- | :--- | :--- |
-| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v0.9.4`) | Active |
+| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.1.0`) | Active |
 | [01-architecture.md](specs/01-architecture.md) | Topology, process supervision, memory/latency budgets | Implemented |
 | [02-wire-protocol-and-filter.md](specs/02-wire-protocol-and-filter.md) | OverlayPlugin WS protocol, `O(1)` filter rules, real-log benchmarks | Implemented |
 | [03-macos-overlay-host.md](specs/03-macos-overlay-host.md) | macOS AppKit host, Control Panel, `AVSpeech` TTS, `⌃⌥⌘L` hotkey | Implemented |
@@ -313,6 +331,8 @@ Every architecture decision, wire protocol invariant, filter rule, and platform 
 | [05-roadmap-phase2-and-beyond.md](specs/05-roadmap-phase2-and-beyond.md) | Milestone roadmap & explicit project boundaries | Implemented |
 | [06-phase3-engine-and-hud.md](specs/06-phase3-engine-and-hud.md) | Split IR schema, `aether-engine`, Native CoreAnimation HUD & Replay | Implemented |
 | [07-windows-host.md](specs/07-windows-host.md) | Pure-Rust Win32 x64 host (`AetherGlass.exe`), SAPI 5, PCM chimes & CI | Implemented |
+| [08-combat-suite.md](specs/08-combat-suite.md) | Native Combat Suite: Boss Castbar, Party Mit & 2m Buffs, Death Recap What-If, Oopsy Lite, Stance Watchdog, Esuna & Rez Triage | Implemented |
+| [09-rotation-coach.md](specs/09-rotation-coach.md) | Native Rotation Coach: `SGE`/`PLD`/`PCT` 7.x Opener Drills, 21-Job Fundamentals HUD, Local XIVAnalysis Lite Report Card, `track_self` filter | Implemented |
 
 ### Running Tests
 ```bash
