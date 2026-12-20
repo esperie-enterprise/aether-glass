@@ -901,7 +901,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 coach?.currentSnapshot() ?? RotationCoachSnapshot(
                     enabled: false, job: "ADV", inCombat: false, combatSeconds: 0,
                     gcdUptimePct: 100, gcdCount: 0, weaveClipCount: 0,
-                    burstCueText: "", burstIsLive: false, drill: nil, nudges: []
+                    burstCueText: "", burstIsLive: false, drill: nil, priorityAdvice: nil, nudges: []
                 )
             }
         )

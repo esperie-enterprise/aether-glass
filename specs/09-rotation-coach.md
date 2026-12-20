@@ -26,6 +26,12 @@ Because raw job-gauge memory values (e.g., Kenki `0–100`, PCT Palette, RNG DNC
 3. **Instant Local "XIVAnalysis Lite" Post-Pull Report Card:**
    - Integrated as a second native tab inside `PullRecapWindowController` (**`Death & Oopsy`** | **`Rotation Coach`**).
    - Automatically snapshots every pull / striking dummy session with Overall Grade (`S / A / B / C / D`), GCD Uptime %, oGCD Weave Clips, Cooldown Efficiency & Drift table, DoT/Buff Uptime %, 2-Min Burst Alignment %, Combo/Proc Waste, Opener Drill summary, and **Top 3 Concrete Fixes** ranked by DPS impact.
+4. **Continuous Mid-Fight Live Priority Advisor (`v1.2.0`):**
+   - Seamlessly takes over after an Opener Drill finishes (or whenever fighting without a drill) with a 2-slot native priority bar (**`▶ NEXT GCD`** + **`⚡ WEAVE NOW` / `THEN`**) for the entire fight:
+     - **PLD:** Real-time melee 1-2-3 combo, 60s `Fight or Flight` + `Imperator` → 4-step `Confiteor / Blades` chain → `Blade of Honor` weave + `Goring Blade` + `Sepulchre / Supplication / Atonement / Divine Might` priority.
+     - **SGE:** Real-time `Eukrasia` (`A2E`) → `Eukrasian Dosis III` (`A38`) refresh, continuous 2-charge `Phlegma III` overcap/2m-burst tracker, `Psyche` & `Rhizomata` weave alerts, and `Dosis III` filler with next-event lookahead.
+     - **PCT:** Direct status sync from `Aetherhues` (`E5B`) / `Aetherhues II` (`E5C`) / `Subtractive Palette` (`E5A`) / `Starstruck` (`E61`) / `Rainbow Bright` (`E5F`) / `Hammer Time` (`E60`) / `Monochrome Tones` (`E6B`) + 3-canvas tracker reminding you to paint `Starry Sky` / `Hammer` / `Creature` Motifs before each Muse comes ready.
+     - **Other 18 Jobs:** Universal priority fallback highlighting ready offensive oGCDs, expiring DoTs/buffs, and ready core GCD cooldowns.
 
 ---
 

@@ -34,8 +34,9 @@ Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** aro
   - **Party Mitigation & 2-Min Raid Buff Sync HUD:** Live floating glassmorphic panel (`⌃⌥⌘L` lockable, `0.0%` idle CPU) tracking all 34 Dawntrail 7.x 2-minute raid buffs (`Starry Muse`, `Dokumori`, `Technical Finish`, `Battle Litany`, etc.) and party mitigations (`Reprisal`, `Feint`, `Addle`, `Kerachole`, `Sun Sign`, `Temperance`, etc.).
   - **Death Recap ("What-If Mitigation") & Oopsy Lite:** Official ACT packed-hex damage decoder with a 15-second incoming hit ring buffer, active vs. missing mitigation audit, concrete *"What-If: Reprisal (10%) would have saved by +X HP"* verdicts, and per-player Vuln Up / Damage Down / Death / Interrupt counters.
   - **Role/Stance Watchdog + Esuna & Rez Triage:** Pull-start reminder for missing Tank Stance / Kardia / Closed Position, dead-player Rez queue with live `Healer → Target` Raise cast tracking (preventing double-raises), and `CanDispel=true` Esuna debuff alerts with optional Healer/BRD TTS.
-- **Native Rotation Coach (`v1.1.0`, Zero Game Hooks)** — 100% read-only rotation training powered by a `0.60%`-overhead dynamic `track_self` filter (`0.0%` when disabled):
+- **Native Rotation Coach (`v1.1.0` – `v1.2.0`, Zero Game Hooks)** — 100% read-only rotation training powered by a `0.60%`-overhead dynamic `track_self` filter (`0.0%` when disabled):
   - **Guided Opener & Striking Dummy Drill ("Guitar Hero" Mode):** Horizontal 4-step strip (`Done → Press/Weave Now → Next → Then`) with Dawntrail 7.x Balance openers for **Sage (`SGE`)**, **Paladin (`PLD`)**, and **Pictomancer (`PCT`)**, neutral defensive/heal pass-through, skipped-weave recovery, and instant `S / A / B / C` drill grading.
+  - **Continuous Mid-Fight Live Priority Advisor (`v1.2.0`):** Seamlessly transitions after your opener (or anytime you fight without a drill) to a live 2-slot **`▶ NEXT GCD` + `⚡ WEAVE NOW`** bar for the entire encounter—tracking `PLD` Blades/FoF/Sword Oath combos, `SGE` 2-charge Phlegma/DoT/Psyche priority, `PCT` Aetherhues/Subtractive/Hammer/3-Canvas prep, plus a universal priority fallback for all other 18 jobs.
   - **Live Fundamentals Coach (All 21 Combat Jobs):** Rolling ABC GCD Uptime % (accounting for PCT 3.3s/4.0s spells & SGE 1.0s Eukrasia), DoT/Self-Buff refresh nudges (`< 3.5s`), 30s/60s/120s offensive CD drift alerts, 2-minute raid buff sync cues, and broken combo / expired `Ready` proc detection.
   - **Local "XIVAnalysis Lite" Report Card:** Instant post-pull & dummy report card inside the Pull Recap window with Overall Grade, Cooldown Efficiency & Drift table, DoT Uptime %, and **Top 3 Concrete Fixes** — zero FFLogs upload required.
 - **Zero Game Modification** — Never hooks, patches, or touches `ffxiv_dx11.exe`. Connects strictly through the standard **OverlayPlugin WebSocket Server** (`ws://127.0.0.1:10501/ws`) exposed by **IINACT** (macOS) or **ACT** (Windows).
@@ -62,7 +63,7 @@ Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** aro
 
 ---
 
-## 🛡 Native Combat Suite & Rotation Coach (`v1.0.0` – `v1.1.0`)
+## 🛡 Native Combat Suite & Rotation Coach (`v1.0.0` – `v1.2.0`)
 
 All combat intelligence and training modules run natively with **zero game hooks** and **`0.0%` idle CPU**:
 
@@ -70,7 +71,7 @@ All combat intelligence and training modules run natively with **zero game hooks
 | :--- | :--- | :--- |
 | **Boss Castbar** *(in Raidboss HUD)* | 30 Hz progress bar + `0.1s` countdown + IR-backed badges (`INTERRUPT!`, `TANKBUSTER`, `RAIDWIDE`, `GAZE`, `DONUT / IN`, `GET OUT`, `CLEAVE`, `KNOCKBACK`) | Automatic during fights; toggle via **Boss Castbar** in Control Panel |
 | **Raid Suite HUD** *(floating overlay)* | Top-priority **Esuna & Rez Triage** (cleansable debuffs, live `Healer → Target` Raise casts, KO alerts) + **14 2-Min Raid Buffs** + **20 Party Mitigations** | Press `⌃⌥⌘L` to dock right beside your FFXIV Party List; stays invisible when empty |
-| **Rotation Coach HUD** *(floating strip)* | **Mode 1:** 4-card Opener & Striking Dummy Drill (`SGE`, `PLD`, `PCT` 7.x openers, `S–C` grades) · **Mode 2:** Live ABC GCD Uptime %, DoT/Buff refresh alerts, 21-job CD drift nudges, 2-min burst cues, combo/proc watch | Press `⌃⌥⌘L` to place above hotbars; pick **`Drill: Auto / SGE / PLD / PCT`** + **`Start / Reset Drill`** |
+| **Rotation Coach HUD** *(floating strip)* | **Mode 1:** 4-card Opener & Striking Dummy Drill (`SGE`, `PLD`, `PCT` 7.x openers, `S–C` grades) · **Mode 2:** Continuous Mid-Fight **`▶ NEXT GCD` + `⚡ WEAVE NOW`** Priority Advisor (`SGE`/`PLD`/`PCT` + 18-job fallback) + Live ABC GCD Uptime %, DoT/Buff refresh, CD drift, 2m burst cues, combo/proc watch | Press `⌃⌥⌘L` to place above hotbars; runs automatically in every fight, or pick **`Drill: Auto / SGE / PLD / PCT`** + **`Start Drill`** |
 | **Pull Recap Window** *(dual-tab)* | **Tab 1 — Death Recap & Oopsy Lite:** ACT hex damage decode, overkill, active vs. missing mits, concrete *"What-If Mitigation"* verdicts, per-player Vulns/DmgDn/Deaths/Interrupts · **Tab 2 — Rotation Coach (XIVAnalysis Lite):** Grade (`S–D`), CD drift table, DoT uptime, **Top 3 Concrete Fixes** | Click **`Death & Oopsy`** or **`Report Card`** in Control Panel or `✨` menu bar anytime |
 | **Stance Watchdog & Esuna TTS** | Pull-start alert for missing Tank Stance / `Kardia` / `Closed Position` + Healer/BRD voice callouts for `CanDispel=true` debuffs | Automatic; toggle via **Stance Watchdog** in Control Panel |
 
@@ -323,7 +324,7 @@ Every architecture decision, wire protocol invariant, filter rule, and platform 
 
 | Spec | Scope | Status |
 | :--- | :--- | :--- |
-| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.1.0`) | Active |
+| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.2.0`) | Active |
 | [01-architecture.md](specs/01-architecture.md) | Topology, process supervision, memory/latency budgets | Implemented |
 | [02-wire-protocol-and-filter.md](specs/02-wire-protocol-and-filter.md) | OverlayPlugin WS protocol, `O(1)` filter rules, real-log benchmarks | Implemented |
 | [03-macos-overlay-host.md](specs/03-macos-overlay-host.md) | macOS AppKit host, Control Panel, `AVSpeech` TTS, `⌃⌥⌘L` hotkey | Implemented |

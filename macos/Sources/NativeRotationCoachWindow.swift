@@ -335,6 +335,7 @@ final class NativeRotationCoachWindowController: NSObject, NSWindowDelegate {
         }
 
         // 2. Mode 1: Guided Opener & Striking Dummy 4-Step Strip
+        let showOpenerStrip = (s.drill?.isActive == true && s.drill?.isCompleted == false)
         if let drill = s.drill, drill.isActive {
             if !drill.isCompleted {
                 let strip = NSStackView()
@@ -387,6 +388,41 @@ final class NativeRotationCoachWindowController: NSObject, NSWindowDelegate {
                     : "STEP \(min(drill.currentIndex + 1, drill.totalSteps))/\(drill.totalSteps)"
                 addRow(CoachNudgePillView(tag: stepProgress, message: drill.feedbackText, kind: drill.feedbackKind))
             }
+        }
+
+        // 2b. Continuous Mid-Fight Live Priority Advisor (runs after opener completes or whenever fighting without a drill)
+        if !showOpenerStrip, let advice = s.priorityAdvice {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 6
+
+            row.addArrangedSubview(OpenerStepCardView(
+                roleTag: advice.nextGCDUrgent ? "▶ PRIORITY GCD" : "▶ NEXT GCD",
+                label: advice.nextGCD,
+                hint: advice.nextGCDReason,
+                isWeave: false,
+                state: "current"
+            ))
+
+            if let weave = advice.weaveAction {
+                row.addArrangedSubview(OpenerStepCardView(
+                    roleTag: "⚡ WEAVE NOW",
+                    label: weave,
+                    hint: advice.weaveReason,
+                    isWeave: true,
+                    state: "current"
+                ))
+            } else if !advice.followUpLabel.isEmpty {
+                row.addArrangedSubview(OpenerStepCardView(
+                    roleTag: "THEN",
+                    label: advice.followUpLabel,
+                    hint: advice.followUpHint,
+                    isWeave: false,
+                    state: "next"
+                ))
+            }
+            addRow(row)
         }
 
         // 3. Mode 2: Live Fundamentals Nudges (DoT expiry, CD Drift, Procs, Clips, Broken Combos)
