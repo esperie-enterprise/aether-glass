@@ -48,6 +48,15 @@ struct AppConfig: Codable {
     var dpsWidth: Double?
     var dpsHeight: Double?
     var dpsOpacity: Double?
+    var bossCastbarEnabled: Bool?
+    var raidSuiteEnabled: Bool?
+    var stanceWatchdogEnabled: Bool?
+    var esunaTTSHintEnabled: Bool?
+    var raidSuiteX: Double?
+    var raidSuiteY: Double?
+    var raidSuiteWidth: Double?
+    var raidSuiteHeight: Double?
+    var raidSuiteOpacity: Double?
     var overlays: [OverlayConfig]
 
     var resolvedNativeTTS: Bool { nativeTTS ?? true }
@@ -67,6 +76,14 @@ struct AppConfig: Codable {
         (dpsX ?? 40, dpsY ?? 60, dpsWidth ?? 380, dpsHeight ?? 240)
     }
     var resolvedDPSOpacity: Double { min(max(dpsOpacity ?? 0.94, 0.2), 1.0) }
+    var resolvedBossCastbarEnabled: Bool { bossCastbarEnabled ?? true }
+    var resolvedRaidSuiteEnabled: Bool { raidSuiteEnabled ?? true }
+    var resolvedStanceWatchdogEnabled: Bool { stanceWatchdogEnabled ?? true }
+    var resolvedEsunaTTSHintEnabled: Bool { esunaTTSHintEnabled ?? true }
+    var resolvedRaidSuiteFrame: (x: Double, y: Double, w: Double, h: Double) {
+        (raidSuiteX ?? 40, raidSuiteY ?? 340, raidSuiteWidth ?? 290, raidSuiteHeight ?? 260)
+    }
+    var resolvedRaidSuiteOpacity: Double { min(max(raidSuiteOpacity ?? 0.94, 0.2), 1.0) }
 
     static var configDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -107,6 +124,15 @@ struct AppConfig: Codable {
             dpsWidth: 380,
             dpsHeight: 240,
             dpsOpacity: 0.94,
+            bossCastbarEnabled: true,
+            raidSuiteEnabled: true,
+            stanceWatchdogEnabled: true,
+            esunaTTSHintEnabled: true,
+            raidSuiteX: 40,
+            raidSuiteY: 340,
+            raidSuiteWidth: 290,
+            raidSuiteHeight: 260,
+            raidSuiteOpacity: 0.94,
             overlays: [
                 OverlayConfig(
                     id: "cactbot-raidboss",

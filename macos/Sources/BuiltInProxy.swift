@@ -4,14 +4,34 @@ import Network
 
 /// Zero-regex O(1) log line filter matching `proxy/src/filter.rs`.
 enum LogFilter {
+    private static let keptPlayerCasts: Set<String> = [
+        "7D", "AD", "E13", "5EDF", "1D63", "478D", // Raises
+    ]
+
     private static let keptPlayerAbilities: Set<String> = [
-        "1D6D", // Provoke
-        "1D71", // Shirk
-        "1D6F", // Reprisal
-        "1D7D", // Feint
-        "1D88", // Addle
-        "1D72", // Interject
-        "1D7F", // Head Graze
+        // Role utility & interrupts
+        "1D6D", "1D71", "1D6F", "1D7D", "1D88", "1D72", "1D7F", "1D90",
+        // Tank party mitigations
+        "DD4", "1CD9", "1CDC", "4057", "3F20",
+        // Healer party mitigations
+        "4098", "6506", "BC", "650C", "E01", "E1D", "40AF", "90A7", "5EEA", "5EF6", "5EF7", "90AB",
+        // DPS party mitigations
+        "1CED", "41F9", "3E8C", "6501",
+        // 2-minute raid buffs
+        "DE5", "1CE4", "905D", "8C8", "5F55", "76", "64B9", "3E84", "3F44", "64C9", "1D60", "8773", "40A8", "1D0C",
+        // Raises & role stances/partners
+        "7D", "AD", "E13", "5EDF", "1D63", "478D",
+        "1C", "30", "E2D", "3F0E", "5EDD", "3E86",
+    ]
+
+    private static let keptPlayerEffects: Set<String> = [
+        // Tank stances & partner buffs
+        "4F", "5B", "2E7", "729", "A2C", "A2D", "71F", "720",
+        // Active party/role mitigations
+        "4A9", "835", "4AB", "889", "4B3", "7C4", "72F", "766", "A3A", "BBB",
+        "750", "751", "12A", "12B", "A4D", "A4E", "78E", "79F", "722", "A93", "A97", "F38",
+        // Raise / Transcendent
+        "94", "1A2",
     ]
 
     private static let keptChatCodes: Set<String> = [
@@ -39,7 +59,12 @@ enum LogFilter {
         switch code {
         case "00":
             return fields.count > 2 && keptChatCodes.contains(fields[2])
-        case "20", "263", "264", "271":
+        case "20":
+            if fields.count > 2 && isPlayerId(fields[2]) {
+                return fields.count > 4 && keptPlayerCasts.contains(fields[4])
+            }
+            return true
+        case "263", "264", "271":
             return !(fields.count > 2 && isPlayerId(fields[2]))
         case "21", "22":
             if fields.count > 2 && isPlayerId(fields[2]) {
@@ -47,7 +72,10 @@ enum LogFilter {
             }
             return true
         case "26", "30":
-            return !(fields.count > 5 && isPlayerId(fields[5]))
+            if fields.count > 5 && isPlayerId(fields[5]) {
+                return fields.count > 2 && keptPlayerEffects.contains(fields[2])
+            }
+            return true
         case "38":
             return fields.count > 6 && isPlayerId(fields[2]) && (isLowHP(fields[5]) || isLowHP(fields[6]))
         case "39":

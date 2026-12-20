@@ -228,7 +228,30 @@ final class NativeEngine {
     private var timelineAnchorWall: Double = 0.0
 
     var onEvent: ((NativeHudEvent) -> Void)?
+    /// Combat Suite tracker receiving every parsed ACT log line in lockstep with `NativeEngine`.
+    let combatSuite = CombatSuiteTracker()
     var loadedZoneCount: Int { zoneIndex.count }
+
+    init() {
+        combatSuite.classifyAbilityHint = { [weak self] aid, _ in
+            guard let self, let zone = self.activeZone else { return nil }
+            let key = aid.uppercased()
+            if let trigs = zone.triggersByType["20"] {
+                for t in trigs where t.abilityIds.contains(key) {
+                    let low = t.text.lowercased()
+                    if low.contains("interrupt") || low.contains("stun") { return ("INTERRUPT!", true) }
+                    if low.contains("tank buster") || low.contains("tankbuster") || low.contains("tank cleave") { return ("TANKBUSTER", false) }
+                    if low.contains("look away") || low.contains("gaze") { return ("GAZE", false) }
+                    if low.contains("aoe") || low.contains("raidwide") { return ("RAIDWIDE", false) }
+                    if low.contains("get in") || low.contains("donut") { return ("DONUT / IN", false) }
+                    if low.contains("get out") || low.contains("far out") { return ("GET OUT", false) }
+                    if low.contains("get behind") || low.contains("away from front") { return ("CLEAVE", false) }
+                    if low.contains("knockback") { return ("KNOCKBACK", false) }
+                }
+            }
+            return nil
+        }
+    }
 
     func loadDefaultIR() {
         let fm = FileManager.default
@@ -447,6 +470,7 @@ final class NativeEngine {
         timelineAnchorWall = 0.0
         jscRunner.updateInCombat(false)
         jscRunner.resetFightData()
+        combatSuite.resetForWipe()
     }
 
     func evaluateTimelineTriggers(nowSecs: Double = Date().timeIntervalSince1970) {
@@ -676,6 +700,12 @@ final class NativeEngine {
             role: primaryPlayerRole,
             party: partyMembers
         )
+        combatSuite.updatePrimaryPlayer(
+            id: primaryPlayerId ?? "",
+            name: primaryPlayerName ?? "",
+            job: primaryPlayerJob,
+            role: primaryPlayerRole
+        )
     }
 
     func processRawLine(_ rawLine: String, nowSecs: Double = Date().timeIntervalSince1970) {
@@ -688,6 +718,7 @@ final class NativeEngine {
         activeZone = nil
         jscRunner.reset()
         resetFight()
+        combatSuite.resetForZoneChange()
 
         if let compiled = loadAndCompileZone(zoneId) {
             activeZone = compiled
@@ -703,6 +734,9 @@ final class NativeEngine {
 
     private func processLogFields(_ fields: [String], rawLine: String, nowSecs: Double) {
         guard let code = fields.first else { return }
+
+        // Feed Combat Suite (Boss Castbar, Mits/2m Buffs, Death Recap, Oopsy, Stance Watchdog, Esuna/Rez)
+        combatSuite.processLogFields(fields, now: Date(timeIntervalSince1970: nowSecs))
 
         if code == "01" {
             if fields.count > 2, let zid = Int(fields[2].trimmingCharacters(in: .whitespaces), radix: 16) {

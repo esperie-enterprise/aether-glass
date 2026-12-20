@@ -150,6 +150,125 @@ private final class TimelineBarRowView: NSView {
     }
 }
 
+/// High-visibility Boss Castbar row rendered inside `NativeHUDWindow` (Priority 1).
+private final class BossCastbarView: NSView {
+    private let fillView = NSView()
+    private let sourceLabel = NSTextField(labelWithString: "")
+    private let abilityLabel = NSTextField(labelWithString: "")
+    private let badgeLabel = NSTextField(labelWithString: "")
+    private let timeLabel = NSTextField(labelWithString: "")
+    private var fillWidthConstraint: NSLayoutConstraint!
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.07, blue: 0.14, alpha: 0.90).cgColor
+        layer?.borderColor = NSColor(calibratedRed: 0.65, green: 0.35, blue: 0.95, alpha: 0.85).cgColor
+        layer?.borderWidth = 1.5
+
+        fillView.wantsLayer = true
+        fillView.layer?.backgroundColor = NSColor(calibratedRed: 0.52, green: 0.22, blue: 0.82, alpha: 0.80).cgColor
+        fillView.layer?.cornerRadius = 6
+        fillView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(fillView)
+
+        sourceLabel.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        sourceLabel.textColor = NSColor(calibratedWhite: 0.82, alpha: 0.95)
+        sourceLabel.lineBreakMode = .byTruncatingTail
+        sourceLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(sourceLabel)
+
+        abilityLabel.font = NSFont.systemFont(ofSize: 14, weight: .bold)
+        abilityLabel.textColor = .white
+        abilityLabel.lineBreakMode = .byTruncatingTail
+        abilityLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(abilityLabel)
+
+        badgeLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .heavy)
+        badgeLabel.textColor = .white
+        badgeLabel.wantsLayer = true
+        badgeLabel.layer?.cornerRadius = 4
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badgeLabel)
+
+        timeLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .bold)
+        timeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.94, blue: 0.72, alpha: 1.0)
+        timeLabel.alignment = .right
+        timeLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(timeLabel)
+
+        fillWidthConstraint = fillView.widthAnchor.constraint(equalToConstant: 0)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+
+            fillView.topAnchor.constraint(equalTo: topAnchor, constant: 1.5),
+            fillView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1.5),
+            fillView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1.5),
+            fillWidthConstraint,
+
+            sourceLabel.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            sourceLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            sourceLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeLabel.leadingAnchor, constant: -6),
+
+            abilityLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+            abilityLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            abilityLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeLabel.leadingAnchor, constant: -8),
+
+            badgeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badgeLabel.trailingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -8),
+
+            timeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            timeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            timeLabel.widthAnchor.constraint(equalToConstant: 46),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(cast: ActiveBossCast, now: Date) {
+        let elapsed = now.timeIntervalSince(cast.startedAt)
+        let rem = max(0.0, cast.duration - elapsed)
+        let frac = CGFloat(min(max(elapsed / max(cast.duration, 0.1), 0.0), 1.0))
+        let totalW = max(bounds.width - 3, 10)
+        fillWidthConstraint.constant = totalW * frac
+
+        sourceLabel.stringValue = cast.sourceName
+        abilityLabel.stringValue = cast.abilityName
+        timeLabel.stringValue = String(format: "%.1fs", rem)
+
+        if cast.badgeText.isEmpty {
+            badgeLabel.isHidden = true
+        } else {
+            badgeLabel.isHidden = false
+            badgeLabel.stringValue = " \(cast.badgeText) "
+        }
+
+        if cast.isInterruptible {
+            // Pulsing crimson border for interruptible casts!
+            let pulse = Int(elapsed * 6.0) % 2 == 0
+            layer?.borderColor = (pulse
+                ? NSColor(calibratedRed: 1.0, green: 0.22, blue: 0.22, alpha: 1.0)
+                : NSColor(calibratedRed: 1.0, green: 0.65, blue: 0.20, alpha: 1.0)).cgColor
+            fillView.layer?.backgroundColor = NSColor(calibratedRed: 0.78, green: 0.12, blue: 0.14, alpha: 0.85).cgColor
+            badgeLabel.layer?.backgroundColor = NSColor(calibratedRed: 0.90, green: 0.10, blue: 0.12, alpha: 0.95).cgColor
+        } else if cast.badgeText == "TANKBUSTER" || cast.badgeText == "BUSTER" {
+            layer?.borderColor = NSColor(calibratedRed: 1.0, green: 0.65, blue: 0.18, alpha: 0.92).cgColor
+            fillView.layer?.backgroundColor = NSColor(calibratedRed: 0.72, green: 0.36, blue: 0.06, alpha: 0.82).cgColor
+            badgeLabel.layer?.backgroundColor = NSColor(calibratedRed: 0.85, green: 0.42, blue: 0.05, alpha: 0.92).cgColor
+        } else if cast.badgeText == "GAZE" {
+            layer?.borderColor = NSColor(calibratedRed: 0.95, green: 0.35, blue: 0.95, alpha: 0.92).cgColor
+            fillView.layer?.backgroundColor = NSColor(calibratedRed: 0.56, green: 0.16, blue: 0.68, alpha: 0.82).cgColor
+            badgeLabel.layer?.backgroundColor = NSColor(calibratedRed: 0.75, green: 0.18, blue: 0.85, alpha: 0.92).cgColor
+        } else {
+            layer?.borderColor = NSColor(calibratedRed: 0.45, green: 0.62, blue: 0.98, alpha: 0.85).cgColor
+            fillView.layer?.backgroundColor = NSColor(calibratedRed: 0.24, green: 0.42, blue: 0.78, alpha: 0.80).cgColor
+            badgeLabel.layer?.backgroundColor = NSColor(calibratedRed: 0.14, green: 0.46, blue: 0.65, alpha: 0.90).cgColor
+        }
+    }
+}
+
 private struct ActiveAlertItem {
     let id: String
     let level: HudAlertLevel
@@ -166,10 +285,12 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
     private let borderLayerView = HudPassThroughView(frame: .zero)
     private let zoneBadge = NSTextField(labelWithString: "")
     private let alertStack = NSStackView()
+    private let bossCastbarView = BossCastbarView(frame: .zero)
     private let timelineStack = NSStackView()
     private var timelineRowViews: [TimelineBarRowView] = []
 
     private var activeAlerts: [ActiveAlertItem] = []
+    private var activeBossCast: ActiveBossCast?
     private var activeBars: [HudTimelineBar] = []
     private var timelineBaseElapsed: Double = 0.0
     private var timelineAnchorDate: Date = .distantPast
@@ -220,6 +341,10 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
         alertStack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(alertStack)
 
+        bossCastbarView.translatesAutoresizingMaskIntoConstraints = false
+        bossCastbarView.isHidden = true
+        root.addSubview(bossCastbarView)
+
         timelineStack.orientation = .vertical
         timelineStack.alignment = .leading
         timelineStack.spacing = 4
@@ -256,6 +381,10 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
             alertStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             alertStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
 
+            bossCastbarView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            bossCastbarView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            bossCastbarView.bottomAnchor.constraint(equalTo: timelineStack.topAnchor, constant: -8),
+
             timelineStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             timelineStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             timelineStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
@@ -273,7 +402,7 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
     /// Runs the 30 Hz CoreAnimation render timer ONLY when alerts are active,
     /// a timeline is running, or the HUD is unlocked (0.0% idle CPU outside combat!).
     private func syncRenderLoop() {
-        let needsTick = !activeAlerts.isEmpty || timelineRunning || !isLocked
+        let needsTick = !activeAlerts.isEmpty || activeBossCast != nil || timelineRunning || !isLocked
         if needsTick && renderTimer == nil {
             renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
@@ -301,7 +430,14 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
             ? NSColor.clear.cgColor
             : NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.12, alpha: 0.30).cgColor
         rebuildAlertsUI()
+        updateBossCastbarUI()
         updateTimelineRowsUI()
+        syncRenderLoop()
+    }
+
+    func updateBossCast(_ cast: ActiveBossCast?) {
+        activeBossCast = cast
+        updateBossCastbarUI()
         syncRenderLoop()
     }
 
@@ -361,9 +497,11 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
             syncRenderLoop()
         case .clear:
             activeAlerts.removeAll()
+            activeBossCast = nil
             activeBars.removeAll()
             timelineRunning = false
             rebuildAlertsUI()
+            updateBossCastbarUI()
             updateTimelineRowsUI()
             syncRenderLoop()
         }
@@ -376,10 +514,36 @@ final class NativeHUDWindowController: NSObject, NSWindowDelegate {
         if activeAlerts.count != beforeCount {
             rebuildAlertsUI()
         }
+        if let cast = activeBossCast, now > cast.expiresAt.addingTimeInterval(0.35) {
+            activeBossCast = nil
+        }
+        updateBossCastbarUI(now: now)
         if timelineRunning || !isLocked {
             updateTimelineRowsUI()
         }
         syncRenderLoop()
+    }
+
+    private func updateBossCastbarUI(now: Date = Date()) {
+        if let cast = activeBossCast {
+            bossCastbarView.isHidden = false
+            bossCastbarView.update(cast: cast, now: now)
+        } else if !isLocked {
+            let preview = ActiveBossCast(
+                sourceId: "40000001",
+                sourceName: "Boss Castbar Preview",
+                abilityId: "AA9D",
+                abilityName: "1000-stone Swing",
+                startedAt: now.addingTimeInterval(-1.6),
+                duration: 4.0,
+                badgeText: "INTERRUPT!",
+                isInterruptible: true
+            )
+            bossCastbarView.isHidden = false
+            bossCastbarView.update(cast: preview, now: now)
+        } else {
+            bossCastbarView.isHidden = true
+        }
     }
 
     private func rebuildAlertsUI() {

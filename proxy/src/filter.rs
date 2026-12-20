@@ -7,9 +7,20 @@
 
 use serde_json::Value;
 
-/// Player utility abilities that cactbot triggers occasionally watch
-/// (Provoke, Shirk, Reprisal, Feint, Addle, Interject, Head Graze).
+/// Player spell casts (`20|StartsUsing`) kept for live Rez Triage tracking.
+const KEPT_PLAYER_CASTS: &[&str] = &[
+    "7D",   // Raise (WHM)
+    "AD",   // Resurrection (SCH/SMN)
+    "E13",  // Ascend (AST)
+    "5EDF", // Egeiro (SGE)
+    "1D63", // Verraise (RDM)
+    "478D", // Angel Whisper (BLU)
+];
+
+/// Player utility abilities (`21`/`22`) kept for cactbot triggers + Combat Suite
+/// (Role mits, Party mits, 2-min Raid Buffs, Interrupts, Raises, Stances, Esuna).
 const KEPT_PLAYER_ABILITIES: &[&str] = &[
+    // Role utility & interrupts
     "1D6D", // Provoke
     "1D71", // Shirk
     "1D6F", // Reprisal
@@ -17,6 +28,61 @@ const KEPT_PLAYER_ABILITIES: &[&str] = &[
     "1D88", // Addle
     "1D72", // Interject
     "1D7F", // Head Graze
+    "1D90", // Esuna
+    // Tank party mitigations
+    "DD4",  // Divine Veil
+    "1CD9", // Passage of Arms
+    "1CDC", // Shake It Off
+    "4057", // Dark Missionary
+    "3F20", // Heart of Light
+    // Healer party mitigations
+    "4098", // Temperance
+    "6506", // Liturgy of the Bell
+    "BC",   // Sacred Soil
+    "650C", // Expedient
+    "E01",  // Deployment Tactics
+    "E1D",  // Collective Unconscious
+    "40AF", // Neutral Sect
+    "90A7", // Sun Sign
+    "5EEA", // Kerachole
+    "5EF6", // Holos
+    "5EF7", // Panhaima
+    "90AB", // Philosophia
+    // DPS party mitigations
+    "1CED", // Troubadour
+    "41F9", // Tactician
+    "3E8C", // Shield Samba
+    "6501", // Magick Barrier
+    // 2-minute raid buffs
+    "DE5",  // Battle Litany
+    "1CE4", // Brotherhood
+    "905D", // Dokumori
+    "8C8",  // Mug
+    "5F55", // Arcane Circle
+    "76",   // Battle Voice
+    "64B9", // Radiant Finale
+    "3E84", // Technical Finish
+    "3F44", // Quadruple Technical Finish
+    "64C9", // Searing Light
+    "1D60", // Embolden
+    "8773", // Starry Muse
+    "40A8", // Divination
+    "1D0C", // Chain Stratagem
+    // Raises & role stances/partners
+    "7D", "AD", "E13", "5EDF", "1D63", "478D",
+    "1C", "30", "E2D", "3F0E", "5EDD", "3E86",
+];
+
+/// Player-sourced status effects (`26`/`30`) kept for Death Recap mitigation tracking,
+/// Role/Stance Watchdog, and Rez Triage (~0.1% of log volume).
+const KEPT_PLAYER_EFFECTS: &[&str] = &[
+    // Tank stances & partner buffs
+    "4F", "5B", "2E7", "729", "A2C", "A2D", "71F", "720",
+    // Active party/role mitigations
+    "4A9", "835", "4AB", "889", "4B3", "7C4", "72F", "766", "A3A", "BBB",
+    "750", "751", "12A", "12B", "A4D", "A4E", "78E", "79F", "722", "A93", "A97", "F38",
+    // Raise / Transcendent
+    "94", "1A2",
 ];
 
 /// Game/system/boss chat codes on line type `00` that triggers or timelines may match.
@@ -79,8 +145,17 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
             .map(|c| KEPT_CHAT_CODES.contains(c))
             .unwrap_or(false),
 
-        // StartsUsing (`20|ts|sourceId|...`) — drop player spell casts
-        "20" => !fields.get(2).map(|id| is_player_id(id)).unwrap_or(false),
+        // StartsUsing (`20|ts|sourceId|source|abilityId|...`) — drop player casts except Raises
+        "20" => {
+            if fields.get(2).map(|id| is_player_id(id)).unwrap_or(false) {
+                fields
+                    .get(4)
+                    .map(|ab| KEPT_PLAYER_CASTS.contains(ab))
+                    .unwrap_or(false)
+            } else {
+                true
+            }
+        }
 
         // Ability / AOEAbility (`21`/`22|ts|sourceId|source|abilityId|...`)
         "21" | "22" => {
@@ -95,8 +170,17 @@ pub fn should_forward_log_fields(fields: &[&str]) -> bool {
         }
 
         // GainsEffect / LosesEffect (`26`/`30|ts|effectId|effect|dur|sourceId|...`)
-        // Drop player-sourced personal/party buffs; keep all boss/NPC/environment effects.
-        "26" | "30" => !fields.get(5).map(|id| is_player_id(id)).unwrap_or(false),
+        // Drop high-frequency player rotation buffs; keep boss/NPC effects + tracked mits/stances/raise.
+        "26" | "30" => {
+            if fields.get(5).map(|id| is_player_id(id)).unwrap_or(false) {
+                fields
+                    .get(2)
+                    .map(|ef| KEPT_PLAYER_EFFECTS.contains(ef))
+                    .unwrap_or(false)
+            } else {
+                true
+            }
+        }
 
         // CombatantMemory (`261|ts|changeType|id|...`) — drop frequent player `Change` spam
         "261" => {
@@ -191,6 +275,13 @@ mod tests {
             "273|2026-12-19T13:15:14.000+07:00|40001234|003F|1C|00|00|00",
             // Kept player utility skill (Provoke)
             "21|2026-12-19T13:15:15.000+07:00|1048311F|Momo Pomomo|1D6D|Provoke|40001438|Boss",
+            // Combat Suite v1.0.0: player Raise cast (20), 2-min raid buff & party mit (21/22), stances & active mits (26/30)
+            "20|2026-12-19T13:15:20.000+07:00|1048311F|Momo Pomomo|7D|Raise|1048322F|Fallen Tank|7.600",
+            "21|2026-12-19T13:15:21.000+07:00|1048311F|Momo Pomomo|8773|Starry Muse|1048311F|Momo Pomomo",
+            "22|2026-12-19T13:15:22.000+07:00|1048311F|Momo Pomomo|5EEA|Kerachole|1048322F|Fallen Tank",
+            "26|2026-12-19T13:15:23.000+07:00|4F|Iron Will|9999.00|1048322F|Fallen Tank|1048322F|Fallen Tank|00",
+            "26|2026-12-19T13:15:24.000+07:00|835|Reprisal|15.00|1048322F|Fallen Tank|40001438|Boss|00",
+            "30|2026-12-19T13:15:39.000+07:00|835|Reprisal|0.00|1048322F|Fallen Tank|40001438|Boss|00",
         ];
 
         for line in must_keep {
@@ -202,9 +293,9 @@ mod tests {
     fn drops_high_frequency_player_noise() {
         let must_drop = [
             "00|2026-12-19T13:15:14.000+07:00|000E|Some Player|hello party|hash",
-            "20|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|0E01|Glare III|40001438|Boss|1.500",
+            "20|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|6503|Glare III|40001438|Boss|1.500",
             "21|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|0007|attack|40001438|Boss",
-            "22|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|4098|Holy|40001438|Boss",
+            "22|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|6504|Holy III|40001438|Boss",
             "24|2026-12-19T13:15:14.000+07:00|1048311F|Momo Pomomo|DoT|0|1234",
             "26|2026-12-19T13:15:14.000+07:00|009E|Regen|18.00|1048311F|Momo Pomomo|1048311F|Momo Pomomo",
             "30|2026-12-19T13:15:14.000+07:00|009E|Regen|0.00|1048311F|Momo Pomomo|1048311F|Momo Pomomo",

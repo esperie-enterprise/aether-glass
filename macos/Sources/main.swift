@@ -55,6 +55,9 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     private let nativeDPSCheck = NSButton(checkboxWithTitle: "Native DPS Meter", target: nil, action: nil)
     private let dpsAutoHideCheck = NSButton(checkboxWithTitle: "Hide Out of Combat", target: nil, action: nil)
     private let dpsShowHPSCheck = NSButton(checkboxWithTitle: "DH% / HPS", target: nil, action: nil)
+    private let bossCastbarCheck = NSButton(checkboxWithTitle: "Boss Castbar", target: nil, action: nil)
+    private let raidSuiteCheck = NSButton(checkboxWithTitle: "Raid Suite (Mits · 2m · Esuna/Rez)", target: nil, action: nil)
+    private let stanceWatchdogCheck = NSButton(checkboxWithTitle: "Stance Watchdog", target: nil, action: nil)
     private let voicePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let raidbossModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let engineStatusLabel = NSTextField(labelWithString: "Native Engine: 0 zones loaded")
@@ -79,6 +82,10 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     var onToggleDPSAutoHide: ((Bool) -> Void)?
     var onToggleDPSShowHPS: ((Bool) -> Void)?
     var onResetDPS: (() -> Void)?
+    var onToggleBossCastbar: ((Bool) -> Void)?
+    var onToggleRaidSuite: ((Bool) -> Void)?
+    var onToggleStanceWatchdog: ((Bool) -> Void)?
+    var onOpenPullRecap: (() -> Void)?
     var onReplayTestFight: (() -> Void)?
     var onRebuildIR: (() -> Void)?
     var onToggleNativeTTS: ((Bool) -> Void)?
@@ -269,6 +276,33 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         root.addArrangedSubview(dpsRow)
         pinRowWidth(dpsRow)
 
+        // Combat Suite row (Boss Castbar, Raid Suite Mits/2m/Esuna/Rez, Stance Watchdog, Death & Oopsy Recap)
+        let suiteRow = NSStackView()
+        suiteRow.orientation = .horizontal
+        suiteRow.alignment = .centerY
+        suiteRow.spacing = 10
+
+        bossCastbarCheck.target = self
+        bossCastbarCheck.action = #selector(handleBossCastbarToggle)
+        suiteRow.addArrangedSubview(bossCastbarCheck)
+
+        raidSuiteCheck.target = self
+        raidSuiteCheck.action = #selector(handleRaidSuiteToggle)
+        suiteRow.addArrangedSubview(raidSuiteCheck)
+
+        stanceWatchdogCheck.target = self
+        stanceWatchdogCheck.action = #selector(handleStanceWatchdogToggle)
+        suiteRow.addArrangedSubview(stanceWatchdogCheck)
+
+        suiteRow.addArrangedSubview(makeSpacer())
+
+        let recapBtn = NSButton(title: "Death & Oopsy", target: self, action: #selector(handleOpenPullRecap))
+        recapBtn.bezelStyle = .rounded
+        recapBtn.controlSize = .small
+        suiteRow.addArrangedSubview(recapBtn)
+        root.addArrangedSubview(suiteRow)
+        pinRowWidth(suiteRow)
+
         // Engine IR status row (flushed right: Rebuild IR)
         let engineStatusRow = NSStackView()
         engineStatusRow.orientation = .horizontal
@@ -412,6 +446,9 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         nativeDPSCheck.state = config.resolvedNativeDPSEnabled ? .on : .off
         dpsAutoHideCheck.state = config.resolvedDPSAutoHideOutOfCombat ? .on : .off
         dpsShowHPSCheck.state = config.resolvedDPSShowHPS ? .on : .off
+        bossCastbarCheck.state = config.resolvedBossCastbarEnabled ? .on : .off
+        raidSuiteCheck.state = config.resolvedRaidSuiteEnabled ? .on : .off
+        stanceWatchdogCheck.state = config.resolvedStanceWatchdogEnabled ? .on : .off
         selectedVoiceId = config.ttsVoice
 
         switch config.resolvedRaidbossMode {
@@ -581,6 +618,10 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     @objc private func handleDPSAutoHideToggle() { onToggleDPSAutoHide?(dpsAutoHideCheck.state == .on) }
     @objc private func handleDPSShowHPSToggle() { onToggleDPSShowHPS?(dpsShowHPSCheck.state == .on) }
     @objc private func handleResetDPS() { onResetDPS?() }
+    @objc private func handleBossCastbarToggle() { onToggleBossCastbar?(bossCastbarCheck.state == .on) }
+    @objc private func handleRaidSuiteToggle() { onToggleRaidSuite?(raidSuiteCheck.state == .on) }
+    @objc private func handleStanceWatchdogToggle() { onToggleStanceWatchdog?(stanceWatchdogCheck.state == .on) }
+    @objc private func handleOpenPullRecap() { onOpenPullRecap?() }
     @objc private func handleNativeTTS() { onToggleNativeTTS?(nativeTTSCheck.state == .on) }
     @objc private func handleNativeChimes() { onToggleNativeChimes?(nativeChimesCheck.state == .on) }
     @objc private func handleVoiceChange() {
@@ -689,6 +730,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let nativeEngine = NativeEngine()
     private var nativeHudController: NativeHUDWindowController!
     private var nativeDpsController: NativeDPSWindowController!
+    private var raidSuiteController: NativeRaidSuiteWindowController!
+    private var pullRecapController: PullRecapWindowController?
     private var configWatcher: ConfigWatcher!
     private var cactbotConfigWindow: CactbotConfigWindowController?
     private var controllers: [String: OverlayWindowController] = [:]
@@ -741,6 +784,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.handleNativeEngineEvent(event)
         }
 
+        let sf = config.resolvedRaidSuiteFrame
+        raidSuiteController = NativeRaidSuiteWindowController(
+            frame: NSRect(x: sf.x, y: sf.y, width: sf.w, height: sf.h),
+            opacity: config.resolvedRaidSuiteOpacity
+        )
+        raidSuiteController.onFrameChanged = { [weak self] frame in
+            guard let self else { return }
+            self.config.raidSuiteX = frame.origin.x
+            self.config.raidSuiteY = frame.origin.y
+            self.config.raidSuiteWidth = frame.size.width
+            self.config.raidSuiteHeight = frame.size.height
+            self.config.save()
+        }
+
+        let suite = nativeEngine.combatSuite
+        suite.bossCastbarEnabled = config.resolvedBossCastbarEnabled
+        suite.raidSuiteEnabled = config.resolvedRaidSuiteEnabled
+        suite.stanceWatchdogEnabled = config.resolvedStanceWatchdogEnabled
+        suite.esunaTTSHintEnabled = config.resolvedEsunaTTSHintEnabled
+        suite.onBossCastChanged = { [weak self] cast in
+            self?.nativeHudController.updateBossCast(cast)
+        }
+        suite.onRaidSuiteUpdated = { [weak self] snapshot in
+            self?.raidSuiteController.update(snapshot: snapshot)
+        }
+        suite.onWatchdogAlert = { [weak self] payload in
+            self?.handleNativeEngineEvent(.alert(payload))
+        }
+        suite.onRecapOrOopsyChanged = { [weak self] in
+            guard let self, let win = self.pullRecapController, win.window?.isVisible == true else { return }
+            win.refresh(
+                deaths: self.nativeEngine.combatSuite.deathRecaps,
+                oopsy: Array(self.nativeEngine.combatSuite.oopsyByPlayer.values)
+            )
+        }
+
         proxyManager = ProxyManager(config: config)
         proxyManager.onStatsUpdate = { [weak self] stats in
             self?.updateStatusText(stats)
@@ -787,6 +866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         visibilityTimer?.invalidate()
         visibilityTimer = nil
         nativeHudController?.stop()
+        raidSuiteController?.stop()
         configWatcher?.stop()
         hotkeyManager.unregister()
         ttsManager.stopSpeaking()
@@ -809,6 +889,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controlWindow.onToggleDPSAutoHide = { [weak self] on in self?.setDPSAutoHideOutOfCombat(on) }
         controlWindow.onToggleDPSShowHPS = { [weak self] on in self?.setDPSShowHPS(on) }
         controlWindow.onResetDPS = { [weak self] in self?.resetDPSEncounter() }
+        controlWindow.onToggleBossCastbar = { [weak self] on in self?.setBossCastbarEnabled(on) }
+        controlWindow.onToggleRaidSuite = { [weak self] on in self?.setRaidSuiteEnabled(on) }
+        controlWindow.onToggleStanceWatchdog = { [weak self] on in self?.setStanceWatchdogEnabled(on) }
+        controlWindow.onOpenPullRecap = { [weak self] in self?.openPullRecapWindow() }
         controlWindow.onReplayTestFight = { [weak self] in self?.runReplayTestFight() }
         controlWindow.onRebuildIR = { [weak self] in self?.rebuildIRFromDisk() }
         controlWindow.onWindowVisibilityChanged = { [weak self] visible in
@@ -964,6 +1048,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nativeDpsController.resetEncounter()
     }
 
+    private func setBossCastbarEnabled(_ enabled: Bool) {
+        config.bossCastbarEnabled = enabled
+        config.save()
+        nativeEngine.combatSuite.bossCastbarEnabled = enabled
+        if !enabled { nativeHudController.updateBossCast(nil) }
+    }
+
+    private func setRaidSuiteEnabled(_ enabled: Bool) {
+        config.raidSuiteEnabled = enabled
+        config.save()
+        nativeEngine.combatSuite.raidSuiteEnabled = enabled
+        updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
+    }
+
+    private func setStanceWatchdogEnabled(_ enabled: Bool) {
+        config.stanceWatchdogEnabled = enabled
+        config.save()
+        nativeEngine.combatSuite.stanceWatchdogEnabled = enabled
+    }
+
+    @objc private func openPullRecapWindow() {
+        if pullRecapController == nil {
+            let ctrl = PullRecapWindowController()
+            ctrl.onClearHistory = { [weak self] in
+                guard let self else { return }
+                self.nativeEngine.combatSuite.clearHistory()
+                ctrl.refresh(deaths: [], oopsy: [])
+            }
+            pullRecapController = ctrl
+        }
+        pullRecapController?.refresh(
+            deaths: nativeEngine.combatSuite.deathRecaps,
+            oopsy: Array(nativeEngine.combatSuite.oopsyByPlayer.values)
+        )
+        NSApp.activate(ignoringOtherApps: true)
+        pullRecapController?.showWindow(nil)
+        pullRecapController?.window?.makeKeyAndOrderFront(nil)
+    }
+
     /// Replays a real Dawntrail *the Clyteum* (Zone 1345) Eye of the Scorpion boss sequence
     /// through NativeEngine -> Native HUD + AVSpeechSynthesizer so the user can test Phase 3 live.
     private func runReplayTestFight() {
@@ -971,17 +1094,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         replayTasks.removeAll()
         isReplayingTest = true
         nativeHudController.show()
+        if config.resolvedRaidSuiteEnabled {
+            raidSuiteController.show()
+        }
 
         let script: [(Double, String)] = [
             (0.0, "01|2026-12-19T13:15:10Z|541|the Clyteum|h"),
-            (0.1, "02|2026-12-19T13:15:10Z|1048311F|Momo Pomomo|h"),
+            (0.1, "02|2026-12-19T13:15:10Z|1048311F|Test Player|h"),
             (0.3, "41|2026-12-19T13:15:14Z|80030068|7DC|02|1583|0F|h"),
+            (0.6, "21|2026-12-19T13:15:15Z|10483120|Test Picto|8773|Starry Muse|10483120|Test Picto|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
+            (0.9, "21|2026-12-19T13:15:16Z|1048311F|Test Tank|1D6F|Reprisal|40001438|Eye of the Scorpion|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|100000|100000"),
             (1.2, "20|2026-12-19T13:15:19Z|40001438|Eye of the Scorpion|BF00|Eyes on Me|40001438|Eye of the Scorpion|4.7|-615.0|575.0|0.0|0.0"),
+            (2.4, "26|2026-12-19T13:15:21Z|38E|Doom|10.0|40001438|Eye of the Scorpion|10483121|Test DPS|00"),
             (3.4, "20|2026-12-19T13:15:23Z|40001438|Eye of the Scorpion|C3FF|Petrifying Beam|40001438|Eye of the Scorpion|4.0|-615.0|555.0|0.0|0.0"),
+            (4.8, "20|2026-12-19T13:15:24Z|10483122|Test Healer|7D|Raise|10483121|Test DPS|6.0|0|0|0|0"),
             (5.8, "20|2026-12-19T13:15:25Z|40001438|Eye of the Scorpion|BEFD|Motion Scanner|40001438|Eye of the Scorpion|4.0|-615.0|575.0|0.0|0.0"),
-            (7.8, "26|2026-12-19T13:15:28Z|1447|Motion Tracker|4.0|E0000000||1048311F|Momo Pomomo|00"),
-            (10.2, "20|2026-12-19T13:15:32Z|40001438|Eye of the Scorpion|BF05|Penetrator Missile|1048311F|Momo Pomomo|5.0|-615.0|575.0|0.0|0.0"),
-            (12.6, "20|2026-12-19T13:15:36Z|40001438|Eye of the Scorpion|BF03|Anti-personnel Missile|1048311F|Momo Pomomo|5.0|-615.0|575.0|0.0|0.0"),
+            (7.8, "26|2026-12-19T13:15:28Z|1447|Motion Tracker|4.0|E0000000||1048311F|Test Player|00"),
+            (10.2, "20|2026-12-19T13:15:32Z|40001438|Eye of the Scorpion|BF05|Penetrator Missile|1048311F|Test Player|5.0|-615.0|575.0|0.0|0.0"),
+            (12.6, "20|2026-12-19T13:15:36Z|40001438|Eye of the Scorpion|BF03|Anti-personnel Missile|1048311F|Test Player|5.0|-615.0|575.0|0.0|0.0"),
             (16.0, "33|2026-12-19T13:15:42Z|80030068|4000000F|00|00|00|00"),
         ]
 
@@ -1058,6 +1188,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let cactbotCfgItem = NSMenuItem(title: "Cactbot Settings...", action: #selector(openCactbotSettings), keyEquivalent: "")
         cactbotCfgItem.target = self
         menu.addItem(cactbotCfgItem)
+
+        let recapItem = NSMenuItem(title: "Death Recap & Oopsy Lite...", action: #selector(openPullRecapWindow), keyEquivalent: "")
+        recapItem.target = self
+        menu.addItem(recapItem)
         menu.addItem(.separator())
 
         lockToggleItem = NSMenuItem(
@@ -1162,6 +1296,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nativeHudController.setOpacity(config.resolvedHudOpacity)
         nativeDpsController.setLocked(isLocked)
         nativeDpsController.setOpacity(config.resolvedDPSOpacity)
+        raidSuiteController.setLocked(isLocked)
+        raidSuiteController.setOpacity(config.resolvedRaidSuiteOpacity)
         nativeDpsController.setDisplayOptions(
             autoHideOutOfCombat: config.resolvedDPSAutoHideOutOfCombat,
             showHPS: config.resolvedDPSShowHPS
@@ -1281,6 +1417,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             nativeDpsController.hide()
         }
 
+        if shouldShow && (config.resolvedRaidSuiteEnabled || isReplayingTest) {
+            raidSuiteController.show()
+        } else {
+            raidSuiteController.hide()
+        }
+
         for (id, ctrl) in controllers {
             let isRaidboss = id == "cactbot-raidboss"
             // In hybrid mode, if the active zone is pure-native, hide duplicate WKWebView raidboss!
@@ -1309,6 +1451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controllers.values.forEach { $0.setLocked(isLocked) }
         nativeHudController.setLocked(isLocked)
         nativeDpsController.setLocked(isLocked)
+        raidSuiteController.setLocked(isLocked)
         syncControlWindow()
         updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
     }
