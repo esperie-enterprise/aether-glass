@@ -272,15 +272,17 @@ final class RotationCoachTracker {
     private var cdStates: [String: CDState] = [:] // keyed by spec.name
     private var recentCastDedup: [String: Date] = [:]
 
-    // DoT & self-buff tracking per pull
+    // DoT & self-buff tracking per pull (per-target DoT map prevents false early-refresh when multi-dotting!)
     private struct DoTState {
         let spec: TrackedDoTSpec
         var activeUntil: Date?
+        var targetActiveUntil: [String: Date] = [:]
         var totalUptimeSeconds: Double = 0.0
         var lastTickAccountedAt: Date?
         var earlyClips: Int = 0
     }
     private var dotStates: [String: DoTState] = [:] // keyed by spec.name
+    private var lastAoEOrPassiveRefreshAt: Date?
 
     // Combo & Proc hygiene
     private var lastComboActionId: String = ""
@@ -526,6 +528,27 @@ final class RotationCoachTracker {
         "truth of ", "dig", "decipher", "peloton", "limit break",
     ]
 
+    /// AoE combo / passive-extension abilities across ALL jobs that naturally refresh self-buffs/DoTs
+    /// as part of normal AoE rotation (e.g. WAR Mythril Tempest & Inner Release +10s Surging Tempest,
+    /// MNK Four-Point Fury, RPR Whorl of Death, DRG Sonic Thrust, SAM Mangetsu/Oka, VPR Hunter's/Swiftskin's Bite,
+    /// BLM Thunder II/IV/High Thunder II) — MUST NEVER flag "Early refresh"!
+    private static let aoeOrPassiveRefreshIds: Set<String> = [
+        // WAR: Overpower, Mythril Tempest, Decimate, Chaotic Cyclone, Inner Release (+10s Tempest), Primal Rend/Ruination, Orogeny
+        "29", "404E", "DDE", "404F", "1CDD", "6499", "903D", "6498", "903C",
+        // MNK: Arm/Shadow of the Destroyer, Four-Point Fury (refreshes Disciplined Fist!), Rockbreaker
+        "46", "64A3", "4059", "405A",
+        // RPR: Whorl of Death (AoE Death's Design!), Spinning/Nightmare/Soul Scythe
+        "5F3B", "5F38", "5F39", "5F3D",
+        // DRG: Doom Spike, Sonic Thrust, Coerthan Torment
+        "56", "1CE5", "405D",
+        // SAM: Fuga, Fuko, Mangetsu, Oka
+        "1D37", "64B4", "1D3C", "1D3D",
+        // VPR: Steel/Reaving Maw, Hunter's/Swiftskin's Bite, Vicepit
+        "8737", "8738", "8739", "873A", "873F",
+        // BLM: Thunder II / IV / High Thunder II
+        "1D13", "1CFC", "907B",
+    ]
+
     /// Normalizes ACT hex IDs by uppercasing and stripping leading zeros (`"09"` -> `"9"`, `"0F"` -> `"F"`, `"03"` -> `"3"`).
     private static func normalizeHexId(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -652,13 +675,13 @@ final class RotationCoachTracker {
         finalizePullIfNeeded(now: Date())
         inGameCombatFlag = false
         inACTCombatFlag = false
-        resetPullCounters()
+        resetPullCounters(preserveActiveCooldowns: false)
         emitSnapshot()
     }
 
     func resetForWipe(now: Date = Date()) {
         finalizePullIfNeeded(now: now)
-        resetPullCounters()
+        resetPullCounters(preserveActiveCooldowns: false)
         // If an opener drill is armed, auto-reset it for the next pull!
         if let def = activeOpener {
             _ = startOpenerDrill(forJob: def.job)
@@ -678,7 +701,9 @@ final class RotationCoachTracker {
         }
     }
 
-    private func resetPullCounters() {
+    private func resetPullCounters(preserveActiveCooldowns: Bool = false, now: Date = Date()) {
+        let savedCDs = preserveActiveCooldowns ? cdStates : [:]
+        let savedSelfDoTs = preserveActiveCooldowns ? dotStates.filter { $0.value.spec.isSelfBuff } : [:]
         inCombat = false
         isDummyPull = false
         combatStartTime = nil
@@ -705,6 +730,7 @@ final class RotationCoachTracker {
         burstAlignedCount = 0
         burstTotalMajorCDs = 0
         transientNudge = nil
+        lastAoEOrPassiveRefreshAt = nil
         activeSelfBuffs.removeAll()
         pldBladeStage = 0
         drkDeliriumStage = 0
@@ -720,6 +746,36 @@ final class RotationCoachTracker {
         pctHammerStage = 0
         pctLastElementalStep = 0
         rebuildJobTrackers()
+
+        // Preserve real ongoing cooldowns & active self-buffs (e.g. Surging Tempest) across dungeon packs!
+        // FFXIV only resets cooldowns on boss wipe or zone change — NEVER between dungeon trash packs!
+        if preserveActiveCooldowns {
+            for (name, var fresh) in cdStates {
+                if var prev = savedCDs[name] {
+                    if fresh.activeMaxCharges > 1 {
+                        syncCDCharges(state: &prev, now: now)
+                        if prev.charges < Double(fresh.activeMaxCharges) {
+                            fresh.charges = prev.charges
+                            fresh.lastChargeSyncAt = now
+                            fresh.cappedSince = nil
+                            fresh.lastUsedAt = prev.lastUsedAt
+                            fresh.readyAt = prev.charges >= 1.0 ? now : now.addingTimeInterval((1.0 - prev.charges) * fresh.spec.cooldown)
+                        }
+                    } else if let prevReady = prev.readyAt, prevReady > now {
+                        fresh.readyAt = prevReady
+                        fresh.lastUsedAt = prev.lastUsedAt
+                    }
+                    cdStates[name] = fresh
+                }
+            }
+            for (name, var freshDot) in dotStates where freshDot.spec.isSelfBuff {
+                if let prevDot = savedSelfDoTs[name], let until = prevDot.activeUntil, until > now {
+                    freshDot.activeUntil = until
+                    freshDot.lastTickAccountedAt = now
+                    dotStates[name] = freshDot
+                }
+            }
+        }
     }
 
     // MARK: ACT Log Line Ingestion
@@ -820,12 +876,16 @@ final class RotationCoachTracker {
             let targetId = fields.count > 6 ? fields[6].uppercased() : ""
             // Ignore auto-attacks (`7` attack, `8` shot)
             if aid == "7" || aid == "8" { return }
+            // Track AoE / passive-extension casts BEFORE dedup so multi-target `22` hits always mark AoE mode!
+            if code == "22" || Self.aoeOrPassiveRefreshIds.contains(aid) {
+                lastAoEOrPassiveRefreshAt = now
+            }
             // Deduplicate multi-target `22` AOE hits within 0.35s
             if let prev = recentCastDedup[aid], now.timeIntervalSince(prev) < 0.35 {
                 return
             }
             recentCastDedup[aid] = now
-            handleSelfAbility(aid: aid, abilityName: abilityName, targetId: targetId, now: now)
+            handleSelfAbility(aid: aid, abilityName: abilityName, targetId: targetId, isAOELine: code == "22", now: now)
 
         case "26":
             // GainsEffect (`26|ts|effectId|effect|dur|srcId|src|tgtId|tgt|count`)
@@ -833,9 +893,10 @@ final class RotationCoachTracker {
             let efId = Self.normalizeHexId(fields[2])
             let dur = Double(fields[4]) ?? 15.0
             let srcIsSelf = isPrimaryPlayer(id: fields[5], name: fields[6])
-            let tgtIsSelf = isPrimaryPlayer(id: fields[7], name: fields[8])
+            let tgtId = fields[7].uppercased()
+            let tgtIsSelf = isPrimaryPlayer(id: tgtId, name: fields[8])
             if srcIsSelf || tgtIsSelf {
-                handleSelfGainsEffect(efId: efId, duration: dur, srcIsSelf: srcIsSelf, tgtIsSelf: tgtIsSelf, now: now)
+                handleSelfGainsEffect(efId: efId, duration: dur, targetId: tgtId, srcIsSelf: srcIsSelf, tgtIsSelf: tgtIsSelf, now: now)
             }
 
         case "30":
@@ -843,9 +904,10 @@ final class RotationCoachTracker {
             guard fields.count > 7 else { return }
             let efId = Self.normalizeHexId(fields[2])
             let srcIsSelf = isPrimaryPlayer(id: fields[5], name: fields[6])
-            let tgtIsSelf = isPrimaryPlayer(id: fields[7], name: fields.count > 8 ? fields[8] : "")
+            let tgtId = fields[7].uppercased()
+            let tgtIsSelf = isPrimaryPlayer(id: tgtId, name: fields.count > 8 ? fields[8] : "")
             if srcIsSelf || tgtIsSelf {
-                handleSelfLosesEffect(efId: efId, srcIsSelf: srcIsSelf, tgtIsSelf: tgtIsSelf, now: now)
+                handleSelfLosesEffect(efId: efId, targetId: tgtId, srcIsSelf: srcIsSelf, tgtIsSelf: tgtIsSelf, now: now)
             }
 
         default:
@@ -857,17 +919,24 @@ final class RotationCoachTracker {
 
     private func startPullIfNeeded(now: Date, dummyPull: Bool = false) {
         if !inCombat {
-            resetPullCounters()
+            resetPullCounters(preserveActiveCooldowns: true, now: now)
             inCombat = true
             isDummyPull = dummyPull
             combatStartTime = now
             lastEventTime = now
-            // Seed initial ready/cap time for CDs so we don't flag drift before opener finishes
+            // Seed opener grace (+8s) ONLY for CDs that are currently ready (NEVER overwrite an active cooldown from the previous dungeon pack!)
             for (k, var st) in cdStates {
-                st.readyAt = now.addingTimeInterval(8.0)
-                st.charges = Double(st.activeMaxCharges)
-                st.lastChargeSyncAt = now
-                st.cappedSince = now.addingTimeInterval(8.0)
+                if st.activeMaxCharges > 1 {
+                    if st.charges >= Double(st.activeMaxCharges) {
+                        st.charges = Double(st.activeMaxCharges)
+                        st.lastChargeSyncAt = now
+                        st.cappedSince = now.addingTimeInterval(8.0)
+                    }
+                } else {
+                    if st.readyAt == nil || (st.readyAt! <= now) {
+                        st.readyAt = now.addingTimeInterval(8.0)
+                    }
+                }
                 cdStates[k] = st
             }
             emitSnapshot(now: now)
@@ -883,7 +952,24 @@ final class RotationCoachTracker {
         emitSnapshot(now: now)
     }
 
-    private func handleSelfAbility(aid: String, abilityName: String, targetId: String, now: Date) {
+    /// Silently updates cooldown timers when a player pre-pops a tracked CD right before combat starts (e.g. Inner Release / Fight or Flight / Meikyo prepull) without starting combat.
+    private func recordOutOfCombatCooldownUse(aid: String, now: Date) {
+        for (name, var st) in cdStates where st.spec.abilityIds.contains(aid) {
+            if st.activeMaxCharges > 1 {
+                syncCDCharges(state: &st, now: now)
+                st.charges = max(0.0, st.charges - 1.0)
+                st.cappedSince = nil
+                st.lastChargeSyncAt = now
+                st.readyAt = st.charges >= 1.0 ? now : now.addingTimeInterval((1.0 - st.charges) * st.spec.cooldown)
+            } else {
+                st.readyAt = now.addingTimeInterval(st.spec.cooldown)
+            }
+            st.lastUsedAt = now
+            cdStates[name] = st
+        }
+    }
+
+    private func handleSelfAbility(aid: String, abilityName: String, targetId: String, isAOELine: Bool = false, now: Date) {
         let isItem = Self.isItemAction(aid: aid, abilityName: abilityName)
         let isNonCombat = Self.isNonCombatAction(aid: aid, abilityName: abilityName)
 
@@ -892,6 +978,8 @@ final class RotationCoachTracker {
             if isItem || isNonCombat || Self.drillNeutralIds.contains(aid) {
                 return
             }
+            // Still record pre-pull self-buff cooldowns (e.g. Inner Release / Meikyo / Infuriate / Fight or Flight) so we NEVER flag false drift when combat starts 1s later!
+            recordOutOfCombatCooldownUse(aid: aid, now: now)
             // Only auto-start a pull (e.g. Striking Dummy or first hit before 260 arrives) when hitting an actual NPC/Enemy/Dummy (`40xxxxxx`)!
             let targetingHostileNPC = targetId.hasPrefix("4")
             let recentEndCooldown = lastCombatEndedAt.map { now.timeIntervalSince($0) < 2.0 } ?? false
@@ -1080,13 +1168,20 @@ final class RotationCoachTracker {
         emitSnapshot(now: now)
     }
 
-    private func handleSelfGainsEffect(efId: String, duration: Double, srcIsSelf: Bool, tgtIsSelf: Bool, now: Date) {
-        // Track DoTs (srcIsSelf) & upkeep self-buffs (tgtIsSelf)
+    private func handleSelfGainsEffect(efId: String, duration: Double, targetId: String, srcIsSelf: Bool, tgtIsSelf: Bool, now: Date) {
+        let causedByAoEOrPassive = lastAoEOrPassiveRefreshAt.map { now.timeIntervalSince($0) <= 1.5 } ?? false
+
+        // Track DoTs (srcIsSelf, per-target!) & upkeep self-buffs (tgtIsSelf)
         for (name, var st) in dotStates {
             guard st.spec.statusIds.contains(efId) else { continue }
             if st.spec.isSelfBuff ? tgtIsSelf : srcIsSelf {
                 accountDoTUptime(state: &st, now: now)
-                if let existingUntil = st.activeUntil, existingUntil > now {
+                // Determine existing remaining time on THIS specific target (for DoTs) or self (for self-buffs).
+                // Never flag early-refresh when:
+                // 1) Multi-dotting a different enemy targetId, OR
+                // 2) Caused by an AoE combo / passive buff extension (e.g. Mythril Tempest, Inner Release +10s, Four-Point Fury, Whorl of Death)!
+                let existingOnSameTarget: Date? = st.spec.isSelfBuff ? st.activeUntil : st.targetActiveUntil[targetId]
+                if !causedByAoEOrPassive, let existingUntil = existingOnSameTarget, existingUntil > now {
                     let remaining = existingUntil.timeIntervalSince(now)
                     if remaining > st.spec.earlyClipThreshold {
                         st.earlyClips += 1
@@ -1096,7 +1191,18 @@ final class RotationCoachTracker {
                         )
                     }
                 }
-                st.activeUntil = now.addingTimeInterval(max(duration, 3.0))
+                let newUntil = now.addingTimeInterval(max(duration, 3.0))
+                if !st.spec.isSelfBuff && !targetId.isEmpty {
+                    st.targetActiveUntil[targetId] = newUntil
+                    // Keep global `activeUntil` as the freshest active DoT across live targets
+                    if let cur = st.activeUntil {
+                        st.activeUntil = max(cur, newUntil)
+                    } else {
+                        st.activeUntil = newUntil
+                    }
+                } else {
+                    st.activeUntil = newUntil
+                }
                 st.lastTickAccountedAt = now
                 dotStates[name] = st
                 emitSnapshot(now: now)
@@ -1122,12 +1228,18 @@ final class RotationCoachTracker {
         }
     }
 
-    private func handleSelfLosesEffect(efId: String, srcIsSelf: Bool, tgtIsSelf: Bool, now: Date) {
+    private func handleSelfLosesEffect(efId: String, targetId: String, srcIsSelf: Bool, tgtIsSelf: Bool, now: Date) {
         for (name, var st) in dotStates {
             guard st.spec.statusIds.contains(efId) else { continue }
             if st.spec.isSelfBuff ? tgtIsSelf : srcIsSelf {
                 accountDoTUptime(state: &st, now: now)
-                st.activeUntil = nil
+                if !st.spec.isSelfBuff && !targetId.isEmpty {
+                    st.targetActiveUntil.removeValue(forKey: targetId)
+                    // Recompute global activeUntil from any remaining dotted targets
+                    st.activeUntil = st.targetActiveUntil.values.filter { $0 > now }.max()
+                } else {
+                    st.activeUntil = nil
+                }
                 st.lastTickAccountedAt = now
                 dotStates[name] = st
                 emitSnapshot(now: now)
@@ -1309,10 +1421,11 @@ final class RotationCoachTracker {
         // Compute GCD Uptime % (including any trailing idle time)
         let (uptimePct, totalDead) = liveABCStats(now: now)
 
-        // Cooldown efficiency table (charge-aware: multi-charge CDs only count overcap drift!)
+        // Cooldown efficiency table (charge-aware & cross-pack aware!)
         var cdRows: [CooldownReportRow] = []
         for (_, var st) in cdStates.sorted(by: { $0.value.spec.cooldown > $1.value.spec.cooldown }) {
-            let possible = max(1, Int(floor(duration / st.spec.cooldown)) + 1)
+            let onCDEntirePull = (st.uses == 0) && (st.activeMaxCharges == 1) && (st.readyAt.map { $0 > now } ?? false)
+            let possible = onCDEntirePull ? 0 : max(1, Int(floor(duration / st.spec.cooldown)) + 1)
             var finalDrift = st.totalDrift
             if st.activeMaxCharges > 1 {
                 syncCDCharges(state: &st, now: now)
