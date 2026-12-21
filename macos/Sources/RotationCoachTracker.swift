@@ -186,11 +186,16 @@ final class RotationCoachTracker {
 
     // MARK: Live Pull Telemetry
     private var inCombat: Bool = false
+    private var inGameCombatFlag: Bool = false
+    private var inACTCombatFlag: Bool = false
+    private var isDummyPull: Bool = false
+    private var lastCombatEndedAt: Date?
     private var combatStartTime: Date?
     private var lastEventTime: Date?
     private var lastGCDTime: Date?
     private var lastGCDAbilityId: String = ""
     private var lastGCDExpectedSlot: Double = 2.50
+    private var observedBaseGCD: Double = 2.50
     private var activeCastStartedAt: Date?
     private var activeCastDuration: Double = 0.0
     private var activeCastAbilityId: String = ""
@@ -433,6 +438,7 @@ final class RotationCoachTracker {
             "876E", "876F", "8770", "8771", "8772", "8773", "8774", "8775", "877B", "877C", "877D", "877E",
         ]
         set.formUnion(RotationJobDatabase.extraJobOGCDIds)
+        set.formUnion(drillNeutralIds)
         for list in jobOffenseCDs.values {
             for spec in list where !spec.isGCD {
                 set.formUnion(spec.abilityIds)
@@ -440,6 +446,41 @@ final class RotationCoachTracker {
         }
         return set
     }()
+
+    /// General/system/non-combat action IDs (normalized without leading zeros) that must NEVER trigger combat or count as GCDs.
+    private static let nonCombatSystemIds: Set<String> = [
+        "1", "2", "3", "4", "5", "6", "7", "8", // Interact, Jump, Sprint, Mount, Teleport, Return, Attack, Shot
+        "34E",                                   // Generic Potion action
+    ]
+
+    private static let nonCombatNamePrefixes: [String] = [
+        "item_", "teleport", "return", "sprint", "mount", "dismount",
+        "desynthesis", "aetherial reduction", "extract materia", "materialize",
+        "repair", "quick synthesis", "sneak", "stealth", "prospect", "triangulate",
+        "truth of ", "dig", "decipher", "peloton", "limit break",
+    ]
+
+    /// Normalizes ACT hex IDs by uppercasing and stripping leading zeros (`"09"` -> `"9"`, `"0F"` -> `"F"`, `"03"` -> `"3"`).
+    private static func normalizeHexId(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let stripped = trimmed.drop(while: { $0 == "0" })
+        return stripped.isEmpty ? "0" : String(stripped)
+    }
+
+    /// True if `aid`/`abilityName` is an item usage (`item_*` / `>= 0x2000000`) — ignored out of combat, neutral oGCD weave in combat.
+    private static func isItemAction(aid: String, abilityName: String) -> Bool {
+        if abilityName.lowercased().hasPrefix("item_") { return true }
+        if let v = UInt64(aid, radix: 16), v >= 0x200_0000 { return true }
+        return false
+    }
+
+    /// True if `aid`/`abilityName` is a non-combat system/field/utility action that must never start combat or count as a GCD.
+    private static func isNonCombatAction(aid: String, abilityName: String) -> Bool {
+        if nonCombatSystemIds.contains(aid) { return true }
+        let low = abilityName.lowercased()
+        if nonCombatNamePrefixes.contains(where: { low.hasPrefix($0) }) { return true }
+        return false
+    }
 
     /// Neutral utility/mitigation/potion skills ignored by Opener Drills so defensive play never breaks a streak.
     private static let drillNeutralIds: Set<String> = [
@@ -529,6 +570,8 @@ final class RotationCoachTracker {
 
     func resetForZoneChange() {
         finalizePullIfNeeded(now: Date())
+        inGameCombatFlag = false
+        inACTCombatFlag = false
         resetPullCounters()
         emitSnapshot()
     }
@@ -557,11 +600,13 @@ final class RotationCoachTracker {
 
     private func resetPullCounters() {
         inCombat = false
+        isDummyPull = false
         combatStartTime = nil
         lastEventTime = nil
         lastGCDTime = nil
         lastGCDAbilityId = ""
         lastGCDExpectedSlot = 2.50
+        observedBaseGCD = 2.50
         activeCastStartedAt = nil
         activeCastDuration = 0.0
         activeCastAbilityId = ""
@@ -604,19 +649,34 @@ final class RotationCoachTracker {
 
         switch code {
         case "260":
-            // InCombat (`260|ts|inACTCombat|inGameCombat|...`)
-            let nowInCombat = (fields.count > 2 && fields[2] == "1") || (fields.count > 3 && fields[3] == "1")
-            if nowInCombat && !inCombat {
+            // InCombat (`260|ts|inACTCombat|inGameCombat|isACTCombatChanged|isGameCombatChanged`)
+            let actFlag = fields.count > 2 && fields[2] == "1"
+            let gameFlag = fields.count > 3 && fields[3] == "1"
+            let gameChanged = fields.count > 5 && fields[5] == "1"
+            let prevGame = inGameCombatFlag
+            let prevACT = inACTCombatFlag
+            inACTCombatFlag = actFlag
+            inGameCombatFlag = gameFlag
+
+            if gameFlag && (!prevGame || !inCombat) {
+                // Authoritative FFXIV in-game combat start!
+                isDummyPull = false
                 startPullIfNeeded(now: now)
-            } else if !nowInCombat && inCombat {
-                finalizePullIfNeeded(now: now)
-                inCombat = false
-                emitSnapshot(now: now)
+            } else if !gameFlag && (prevGame || gameChanged) {
+                // Authoritative FFXIV in-game combat end — stop immediately (don't wait 5s for ACT timeout!)
+                endCombatPull(now: now)
+            } else if isDummyPull && prevACT && !actFlag {
+                // Striking dummy pull ended when ACT combat timeout cleared
+                endCombatPull(now: now)
+            } else if !actFlag && !gameFlag && inCombat {
+                endCombatPull(now: now)
             }
 
         case "33":
             // ActorControl wipe (`40000005` / `40000010`)
             if fields.count > 3 && (fields[3] == "40000005" || fields[3] == "40000010") {
+                inGameCombatFlag = false
+                inACTCombatFlag = false
                 resetForWipe(now: now)
             }
 
@@ -624,7 +684,11 @@ final class RotationCoachTracker {
             // StartsUsing (`20|ts|srcId|src|aid|ability|tgtId|tgt|castTime`)
             guard fields.count > 8 else { return }
             guard isPrimaryPlayer(id: fields[2], name: fields[3]) else { return }
-            let aid = fields[4].uppercased()
+            let aid = Self.normalizeHexId(fields[4])
+            let abilityName = fields[5]
+            if Self.isItemAction(aid: aid, abilityName: abilityName) || Self.isNonCombatAction(aid: aid, abilityName: abilityName) {
+                return
+            }
             let castTime = Double(fields[8]) ?? 0.0
             activeCastStartedAt = now
             activeCastDuration = castTime
@@ -650,21 +714,22 @@ final class RotationCoachTracker {
             // Ability / AOEAbility (`21|ts|srcId|src|aid|ability|tgtId|tgt|...`)
             guard fields.count > 5 else { return }
             guard isPrimaryPlayer(id: fields[2], name: fields[3]) else { return }
-            let aid = fields[4].uppercased()
+            let aid = Self.normalizeHexId(fields[4])
             let abilityName = fields[5]
+            let targetId = fields.count > 6 ? fields[6].uppercased() : ""
             // Ignore auto-attacks (`7` attack, `8` shot)
-            if aid == "7" || aid == "8" || aid == "07" || aid == "08" { return }
+            if aid == "7" || aid == "8" { return }
             // Deduplicate multi-target `22` AOE hits within 0.35s
             if let prev = recentCastDedup[aid], now.timeIntervalSince(prev) < 0.35 {
                 return
             }
             recentCastDedup[aid] = now
-            handleSelfAbility(aid: aid, abilityName: abilityName, now: now)
+            handleSelfAbility(aid: aid, abilityName: abilityName, targetId: targetId, now: now)
 
         case "26":
             // GainsEffect (`26|ts|effectId|effect|dur|srcId|src|tgtId|tgt|count`)
             guard fields.count > 8 else { return }
-            let efId = fields[2].uppercased()
+            let efId = Self.normalizeHexId(fields[2])
             let dur = Double(fields[4]) ?? 15.0
             let srcIsSelf = isPrimaryPlayer(id: fields[5], name: fields[6])
             let tgtIsSelf = isPrimaryPlayer(id: fields[7], name: fields[8])
@@ -675,7 +740,7 @@ final class RotationCoachTracker {
         case "30":
             // LosesEffect (`30|ts|effectId|effect|dur|srcId|src|tgtId|tgt|count`)
             guard fields.count > 7 else { return }
-            let efId = fields[2].uppercased()
+            let efId = Self.normalizeHexId(fields[2])
             let srcIsSelf = isPrimaryPlayer(id: fields[5], name: fields[6])
             let tgtIsSelf = isPrimaryPlayer(id: fields[7], name: fields.count > 8 ? fields[8] : "")
             if srcIsSelf || tgtIsSelf {
@@ -689,10 +754,11 @@ final class RotationCoachTracker {
 
     // MARK: Core Handlers
 
-    private func startPullIfNeeded(now: Date) {
+    private func startPullIfNeeded(now: Date, dummyPull: Bool = false) {
         if !inCombat {
             resetPullCounters()
             inCombat = true
+            isDummyPull = dummyPull
             combatStartTime = now
             lastEventTime = now
             // Seed initial ready time for CDs so we don't flag drift before opener finishes
@@ -704,11 +770,40 @@ final class RotationCoachTracker {
         }
     }
 
-    private func handleSelfAbility(aid: String, abilityName: String, now: Date) {
-        // Auto-start striking dummy / combat pull tracking on first offensive action
-        if !inCombat && !Self.drillNeutralIds.contains(aid) {
-            startPullIfNeeded(now: now)
+    private func endCombatPull(now: Date) {
+        guard inCombat else { return }
+        finalizePullIfNeeded(now: now)
+        inCombat = false
+        isDummyPull = false
+        lastCombatEndedAt = now
+        emitSnapshot(now: now)
+    }
+
+    private func handleSelfAbility(aid: String, abilityName: String, targetId: String, now: Date) {
+        let isItem = Self.isItemAction(aid: aid, abilityName: abilityName)
+        let isNonCombat = Self.isNonCombatAction(aid: aid, abilityName: abilityName)
+
+        // Never trigger combat or track ABC on items (food, prisms, potions) or system actions (Teleport, Return, Sprint, Mount) out of combat!
+        if !inCombat {
+            if isItem || isNonCombat || Self.drillNeutralIds.contains(aid) {
+                return
+            }
+            // Only auto-start a pull (e.g. Striking Dummy or first hit before 260 arrives) when hitting an actual NPC/Enemy/Dummy (`40xxxxxx`)!
+            let targetingHostileNPC = targetId.hasPrefix("4")
+            let recentEndCooldown = lastCombatEndedAt.map { now.timeIntervalSince($0) < 2.0 } ?? false
+            guard targetingHostileNPC && !recentEndCooldown else {
+                return
+            }
+            startPullIfNeeded(now: now, dummyPull: !inGameCombatFlag)
         }
+
+        // In-combat items (e.g. Grade Gemdraught Tincture) & non-combat utility (Sprint/Variant) are neutral oGCD weaves — never GCDs!
+        if isItem || isNonCombat {
+            weavesSinceLastGCD += 1
+            lastEventTime = now
+            return
+        }
+
         lastEventTime = now
         recentPlayerActionTimes[aid] = now
 
@@ -720,20 +815,35 @@ final class RotationCoachTracker {
             weavesSinceLastGCD += 1
         } else {
             gcdCount += 1
-            // Determine expected slot duration for this GCD
-            var slot = Self.specialGCDRecasts[aid] ?? 2.50
+            // Determine expected slot duration for this GCD (adapts to player's real Skill/Spell Speed!)
+            let isSpecialRecast = Self.specialGCDRecasts[aid] != nil
+            var slot = Self.specialGCDRecasts[aid] ?? observedBaseGCD
             if aid == "8780", activeProcs["E5F"] != nil {
-                // Instant Rainbow Bright Rainbow Drip uses a normal 2.5s recast
-                slot = 2.50
+                // Instant Rainbow Bright Rainbow Drip uses a normal base GCD recast
+                slot = observedBaseGCD
             }
             if activeCastAbilityId == aid, activeCastDuration > 0 {
-                slot = max(slot, activeCastDuration + 0.10)
+                slot = max(slot, activeCastDuration + 0.08)
             }
 
             if let prevTime = lastGCDTime {
                 let actualGap = now.timeIntervalSince(prevTime)
-                let expected = lastGCDExpectedSlot
-                if actualGap > expected + 0.18 && actualGap < expected + 1.45 && weavesSinceLastGCD > 0 {
+                let prevWasSpecial = Self.specialGCDRecasts[lastGCDAbilityId] != nil
+                // Dynamically learn player's real base GCD (e.g. 2.40s SkS WAR / 2.12s MNK) from clean standard GCDs
+                if !prevWasSpecial && actualGap >= 1.95 && actualGap <= 2.52 && weavesSinceLastGCD <= 1 {
+                    if observedBaseGCD >= 2.49 {
+                        observedBaseGCD = actualGap
+                    } else {
+                        // Gentle EMA weighted toward lower clean GCDs so speed gear is respected accurately
+                        observedBaseGCD = max(1.95, min(2.50, observedBaseGCD * 0.75 + actualGap * 0.25))
+                    }
+                    if !isSpecialRecast {
+                        slot = max(observedBaseGCD, (activeCastAbilityId == aid && activeCastDuration > 0) ? (activeCastDuration + 0.08) : observedBaseGCD)
+                    }
+                }
+
+                let expected = min(lastGCDExpectedSlot, prevWasSpecial ? lastGCDExpectedSlot : observedBaseGCD)
+                if actualGap > expected + 0.16 && actualGap < expected + 1.45 && weavesSinceLastGCD > 0 {
                     // Classic oGCD weave clip!
                     let clip = actualGap - expected
                     detectedClipDelta = clip
@@ -745,7 +855,7 @@ final class RotationCoachTracker {
                         CoachNudge(tag: "CLIP", message: String(format: "Clipped GCD +%.2fs (%d weaves)", clip, weavesSinceLastGCD), urgency: .warn),
                         now.addingTimeInterval(4.0)
                     )
-                } else if actualGap > expected + 0.25 {
+                } else if actualGap > expected + 0.12 {
                     let dead = actualGap - expected
                     deadGCDSeconds += dead
                     activeGCDSeconds += expected
@@ -753,6 +863,11 @@ final class RotationCoachTracker {
                     activeGCDSeconds += min(actualGap, expected)
                 }
             } else {
+                // Account for any initial delay between combat start and first GCD (beyond 1.5s pull grace)
+                if let start = combatStartTime {
+                    let preFirstDead = max(0.0, now.timeIntervalSince(start) - 1.5)
+                    deadGCDSeconds += preFirstDead
+                }
                 activeGCDSeconds += slot
             }
 
@@ -1001,9 +1116,10 @@ final class RotationCoachTracker {
 
     @discardableResult
     func finalizePullIfNeeded(now: Date = Date()) -> PullRotationReport? {
-        guard let start = combatStartTime, gcdCount >= 3 else { return nil }
+        guard inCombat, let start = combatStartTime, gcdCount >= 3 else { return nil }
         let duration = max(1.0, (lastEventTime ?? now).timeIntervalSince(start))
         let report = buildReport(now: lastEventTime ?? now, duration: duration)
+        combatStartTime = nil
         recentReports.insert(report, at: 0)
         if recentReports.count > 10 { recentReports.removeLast() }
         onReportUpdated?()
@@ -1020,10 +1136,33 @@ final class RotationCoachTracker {
         return list
     }
 
+    /// Computes true real-time ABC GCD uptime %, including ongoing idle dead time since the last GCD.
+    private func liveABCStats(now: Date) -> (uptimePct: Double, totalDeadSeconds: Double) {
+        let isActivelyCasting = activeCastStartedAt.map {
+            now.timeIntervalSince($0) <= max(activeCastDuration + 0.6, 1.5)
+        } ?? false
+
+        var liveIdleDead = 0.0
+        if inCombat && !isActivelyCasting {
+            if let lastGCD = lastGCDTime {
+                liveIdleDead = max(0.0, now.timeIntervalSince(lastGCD) - lastGCDExpectedSlot - 0.15)
+            } else if let start = combatStartTime {
+                liveIdleDead = max(0.0, now.timeIntervalSince(start) - 1.5)
+            }
+        }
+
+        let totalDead = deadGCDSeconds + liveIdleDead
+        if gcdCount > 0 {
+            let denom = max(0.1, activeGCDSeconds + totalDead)
+            return (min(100.0, (activeGCDSeconds / denom) * 100.0), totalDead)
+        } else {
+            return (liveIdleDead > 0.0 ? 0.0 : 100.0, totalDead)
+        }
+    }
+
     private func buildReport(now: Date, duration: Double) -> PullRotationReport {
-        // Compute GCD Uptime %
-        let denom = max(1.0, activeGCDSeconds + deadGCDSeconds)
-        let uptimePct = min(100.0, (activeGCDSeconds / denom) * 100.0)
+        // Compute GCD Uptime % (including any trailing idle time)
+        let (uptimePct, totalDead) = liveABCStats(now: now)
 
         // Cooldown efficiency table
         var cdRows: [CooldownReportRow] = []
@@ -1064,7 +1203,7 @@ final class RotationCoachTracker {
         if uptimePct < 96.0 {
             fixCandidates.append((
                 (98.0 - uptimePct) * 3.0,
-                String(format: "Keep your GCD rolling — %.1f%% ABC uptime (%.1fs dead time; target 98%%+)", uptimePct, deadGCDSeconds)
+                String(format: "Keep your GCD rolling — %.1f%% ABC uptime (%.1fs dead time; target 98%%+)", uptimePct, totalDead)
             ))
         }
         for row in cdRows {
@@ -1149,7 +1288,7 @@ final class RotationCoachTracker {
             grade: grade,
             gcdCount: gcdCount,
             gcdUptimePct: uptimePct,
-            deadGCDSeconds: deadGCDSeconds,
+            deadGCDSeconds: totalDead,
             weaveClipCount: weaveClipCount,
             worstClipSeconds: worstClipSeconds,
             burstAlignedCount: burstAlignedCount,
@@ -1166,9 +1305,17 @@ final class RotationCoachTracker {
     // MARK: Snapshot & Live Nudges
 
     func currentSnapshot(now: Date = Date()) -> RotationCoachSnapshot {
+        // Safety auto-end for Striking Dummy pulls (or stale non-game combat) after 12s of inactivity
+        if inCombat && (isDummyPull || !inGameCombatFlag),
+           let lastEv = lastEventTime, now.timeIntervalSince(lastEv) > 12.0 {
+            finalizePullIfNeeded(now: lastEv)
+            inCombat = false
+            isDummyPull = false
+            lastCombatEndedAt = now
+        }
+
         let combatSecs = combatStartTime.map { max(0.0, now.timeIntervalSince($0)) } ?? 0.0
-        let denom = max(1.0, activeGCDSeconds + deadGCDSeconds)
-        let uptimePct = gcdCount > 0 ? min(100.0, (activeGCDSeconds / denom) * 100.0) : 100.0
+        let (uptimePct, _) = liveABCStats(now: now)
 
         // Live 2-Min Burst Window Cue
         var burstText = ""

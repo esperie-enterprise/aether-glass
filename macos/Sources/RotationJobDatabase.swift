@@ -624,14 +624,14 @@ enum RotationJobDatabase {
 
     /// Extra job-specific oGCD ability IDs (beyond `jobOffenseCDs`) so ABC uptime never confuses oGCDs for GCDs.
     static let extraJobOGCDIds: Set<String> = [
-        // WAR
-        "1CDA", "903C",
-        // DRK
-        "4056", "E37", "649B", "903E",
-        // GNB
-        "3F1C", "3F1D", "3F1E", "649F",
+        // WAR (Onslaught, Primal Wrath, Orogeny, Bloodwhetting, Nascent Flash, Equilibrium, Shake It Off, Vengeance, Damnation, Thrill, Holmgang, Defiance)
+        "1CDA", "903C", "6498", "6497", "4052", "4050", "1CDC", "2C", "903B", "28", "2B", "30",
+        // DRK (oGCDs & mits)
+        "4056", "E37", "649B", "903E", "E2D", "E34", "4057", "1CE1",
+        // GNB (Continuation & mits)
+        "3F1C", "3F1D", "3F1E", "649F", "3F0E", "3F20", "64A1",
         // Healers
-        "9094", "90A5", "1D14", "9099", "909A",
+        "9094", "90A5", "1D14", "9099", "909A", "4098", "6506", "BC", "650C", "E01", "E1D", "40AF", "90A7",
         // MNK, DRG, NIN, SAM, RPR, VPR
         "45", "DDB", "64A6",
         "1CE7", "1CE8", "4060", "905C", "64AD", "9059", "60",
@@ -647,6 +647,8 @@ enum RotationJobDatabase {
         "1CFD",
         "9084", "9086", "9085", "B5", "907E", "907F", "64EC",
         "908F", "908D", "1D5E", "1D52", "408F",
+        // Variant Dungeon utility oGCDs (Variant Cure / Rampart / Ultimatum / Raise — Spirit Dart B75C is a real GCD)
+        "7451", "7452", "7453", "7454", "7455", "B75B", "B75D", "B75E", "B75F",
     ]
 
     /// Live self-buffs tracked for Mid-Fight Priority Advisors across all 21 jobs.
