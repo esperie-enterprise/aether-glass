@@ -104,10 +104,11 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     var onOpenConfig: (() -> Void)?
     var onQuit: (() -> Void)?
     var onWindowVisibilityChanged: ((Bool) -> Void)?
+    var onPositionChanged: ((NSPoint) -> Void)?
 
     private var currentProxyPort: Int = 10502
 
-    init() {
+    init(initialOrigin: NSPoint? = nil) {
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -116,8 +117,19 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         )
         win.title = "AetherGlass"
         win.isReleasedWhenClosed = false
-        win.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-        win.center()
+        // Normal window level so placing the Control Panel on Display 2 never floats over Display 1 gameplay
+        win.level = .normal
+        if let origin = initialOrigin {
+            let candidate = NSRect(origin: origin, size: win.frame.size)
+            let visibleOnAnyScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(candidate) }
+            if visibleOnAnyScreen {
+                win.setFrameOrigin(origin)
+            } else {
+                win.center()
+            }
+        } else {
+            win.center()
+        }
         super.init(window: win)
         win.delegate = self
         buildUI()
@@ -125,6 +137,11 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         onWindowVisibilityChanged?(false)
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let origin = window?.frame.origin else { return }
+        onPositionChanged?(origin)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -626,6 +643,20 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         onWindowVisibilityChanged?(true)
     }
 
+    /// Shows the Control Panel at its saved screen/position without stealing focus from FFXIV.
+    func showWithoutStealingFocus() {
+        window?.orderFront(nil)
+        onWindowVisibilityChanged?(true)
+    }
+
+    func restoreOriginIfValid(_ origin: NSPoint) {
+        guard let win = window else { return }
+        let candidate = NSRect(origin: origin, size: win.frame.size)
+        if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(candidate) }) {
+            win.setFrameOrigin(origin)
+        }
+    }
+
     @objc private func handleVoicePopupWillOpen() {
         guard !voicesLoaded else { return }
         voicesLoaded = true
@@ -967,7 +998,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildOverlays()
         observeActiveApp()
         updateVisibilityForActiveApp(NSWorkspace.shared.frontmostApplication)
-        controlWindow.showAndFocus()
+        // Restore Control Panel at its last saved display/position WITHOUT stealing focus from active gameplay!
+        if config.controlPanelVisible != false {
+            let gameRunning = NSWorkspace.shared.runningApplications.contains { app in
+                let name = (app.localizedName ?? "").lowercased()
+                return config.gameAppHints.contains { name.contains($0.lowercased()) }
+            }
+            if gameRunning || config.controlPanelX != nil {
+                controlWindow.showWithoutStealingFocus()
+            } else {
+                controlWindow.showAndFocus()
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -990,7 +1032,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupControlWindow() {
-        controlWindow = ControlWindowController()
+        let savedOrigin: NSPoint? = {
+            if let x = config.controlPanelX, let y = config.controlPanelY {
+                return NSPoint(x: x, y: y)
+            }
+            return nil
+        }()
+        controlWindow = ControlWindowController(initialOrigin: savedOrigin)
+        controlWindow.onPositionChanged = { [weak self] origin in
+            guard let self else { return }
+            let nx = Double(origin.x.rounded())
+            let ny = Double(origin.y.rounded())
+            if self.config.controlPanelX != nx || self.config.controlPanelY != ny {
+                self.config.controlPanelX = nx
+                self.config.controlPanelY = ny
+                self.config.save()
+            }
+        }
         controlWindow.onToggleLock = { [weak self] in self?.toggleLock() }
         controlWindow.onToggleAutoHide = { [weak self] in self?.toggleAutoHide() }
         controlWindow.onToggleLogin = { [weak self] enabled in self?.setLaunchAtLogin(enabled) }
@@ -1016,7 +1074,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controlWindow.onReplayTestFight = { [weak self] in self?.runReplayTestFight() }
         controlWindow.onRebuildIR = { [weak self] in self?.rebuildIRFromDisk() }
         controlWindow.onWindowVisibilityChanged = { [weak self] visible in
-            self?.proxyManager.setStatsPollingFast(visible)
+            guard let self else { return }
+            self.proxyManager.setStatsPollingFast(visible)
+            if self.config.controlPanelVisible != visible {
+                self.config.controlPanelVisible = visible
+                self.config.save()
+            }
         }
         controlWindow.onToggleNativeTTS = { [weak self] on in self?.setNativeTTS(on) }
         controlWindow.onToggleNativeChimes = { [weak self] on in self?.setNativeChimes(on) }

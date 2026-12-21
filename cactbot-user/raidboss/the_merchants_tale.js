@@ -4,6 +4,41 @@
 // Every Action/Effect/Tether ID verified directly via XIVAPI v2 & live Zone 0x523 ACT logs.
 
 (() => {
+  const pariArenaCenterX = -760.0;
+
+  const pariFableflightSafeHalf = (id, x) => {
+    const isEast = x > pariArenaCenterX + 5.0;
+    const isWest = x < pariArenaCenterX - 5.0;
+    const isRight = id === 'B174';
+    const isLeft = id === 'B175';
+    if (!isEast && !isWest)
+      return undefined;
+    if ((isEast && isRight) || (isWest && isLeft))
+      return 'South';
+    if ((isEast && isLeft) || (isWest && isRight))
+      return 'North';
+    return undefined;
+  };
+
+  // Safe perpendicular/opposite compass direction from an enemy beam/wave heading
+  const dirFromHeading = (h) => {
+    const s = Math.sin(h);
+    const c = Math.cos(h);
+    if (Math.abs(c) > Math.abs(s))
+      return c > 0 ? 'South' : 'North';
+    return s > 0 ? 'East' : 'West';
+  };
+
+  const oppositeAxisFromHeading = (h) => {
+    const s = Math.sin(h);
+    const c = Math.cos(h);
+    if (Math.abs(c) > 0.85)
+      return 'East / West';
+    if (Math.abs(s) > 0.85)
+      return 'North / South';
+    return (s * c > 0) ? 'NE / SW' : 'NW / SE';
+  };
+
   const triggerSet = {
     id: 'TheMerchantsTale',
     zoneId: ZoneId.TheMerchantsTale ?? 1315,
@@ -415,9 +450,17 @@
         type: 'StartsUsing',
         netRegex: { id: ['B174', 'B175'] },
         durationSeconds: 7,
-        alertText: (_data, matches, output) =>
-          matches.id === 'B174' ? output.rightFire() : output.leftFire(),
+        alertText: (_data, matches, output) => {
+          const safeHalf = pariFableflightSafeHalf(matches.id, parseFloat(matches.x));
+          if (safeHalf === 'North')
+            return output.northSafe();
+          if (safeHalf === 'South')
+            return output.southSafe();
+          return matches.id === 'B174' ? output.rightFire() : output.leftFire();
+        },
         outputStrings: {
+          northSafe: { en: 'North Half Safe (Dodge Carpet Sweep)' },
+          southSafe: { en: 'South Half Safe (Dodge Carpet Sweep)' },
           rightFire: { en: 'Right Fableflight — Stay Left of Carpet' },
           leftFire: { en: 'Left Fableflight — Stay Right of Carpet' },
         },
@@ -655,11 +698,17 @@
       {
         id: 'Lone Swordmaster Normal Will of the Underworld',
         type: 'StartsUsing',
-        netRegex: { id: ['B617', 'B9D3'], capture: false },
-        suppressSeconds: 5,
-        alertText: (_data, _matches, output) => output.text(),
+        netRegex: { id: ['B617', 'B9D3'] },
+        suppressSeconds: 4,
+        alertText: (_data, matches, output) => {
+          const h = parseFloat(matches.heading);
+          if (Number.isNaN(h))
+            return output.fallback();
+          return output.safe({ axis: oppositeAxisFromHeading(h) });
+        },
         outputStrings: {
-          text: { en: 'Half-Room Beam — Align Safe Malefic Side' },
+          safe: { en: 'Half-Room Beam — Safe Side: ${axis} (Align Ring)' },
+          fallback: { en: 'Half-Room Beam — Align Safe Malefic Side' },
         },
       },
       {
@@ -835,21 +884,35 @@
       {
         id: 'Darya Normal Big Wave',
         type: 'StartsUsing',
-        netRegex: { source: 'Darya the Sea-maid', id: 'B2D9', capture: false },
+        netRegex: { id: 'B2DA' },
+        suppressSeconds: 4,
         durationSeconds: 6,
-        alertText: (_data, _matches, output) => output.text(),
+        alertText: (_data, matches, output) => {
+          const h = parseFloat(matches.heading);
+          if (Number.isNaN(h))
+            return output.fallback();
+          return output.wave({ dir: dirFromHeading(h) });
+        },
         outputStrings: {
-          text: { en: 'Big Wave — Watch Wave Direction & Dodge' },
+          wave: { en: 'Big Wave Sweeping ${dir} — Dodge Perpendicular!' },
+          fallback: { en: 'Big Wave — Watch Wave Direction & Dodge' },
         },
       },
       {
         id: 'Darya Normal Ceaseless Current',
         type: 'StartsUsing',
-        netRegex: { source: 'Darya the Sea-maid', id: 'B2DC', capture: false },
+        netRegex: { id: 'B2DD' },
+        suppressSeconds: 5,
         durationSeconds: 7,
-        alertText: (_data, _matches, output) => output.text(),
+        alertText: (_data, matches, output) => {
+          const h = parseFloat(matches.heading);
+          if (Number.isNaN(h))
+            return output.fallback();
+          return output.exa({ axis: oppositeAxisFromHeading(h) });
+        },
         outputStrings: {
-          text: { en: 'Exaflare Waves — Step Into Cleared Lanes' },
+          exa: { en: 'Exaflare Waves — Safe Lanes: ${axis} (Step Into Cleared)' },
+          fallback: { en: 'Exaflare Waves — Step Into Cleared Lanes' },
         },
       },
       {

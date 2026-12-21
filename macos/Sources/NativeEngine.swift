@@ -218,6 +218,7 @@ final class NativeEngine {
     private var engagedEnemyIds: Set<String> = []
     private(set) var primaryPlayerJob: String = "ADV"
     private(set) var primaryPlayerRole: String = "dps"
+    private(set) var primaryPlayerLevel: Int = 100
     private var primaryPlayerId: String?
     private var primaryPlayerName: String?
     private var partyMembers: [PartyMemberInfo] = []
@@ -684,6 +685,9 @@ final class NativeEngine {
                     if name == primaryPlayerName || memberId == primaryPlayerId {
                         primaryPlayerJob = resolved.job
                         primaryPlayerRole = resolved.role
+                        if let lvl = item["level"] as? Int, lvl >= 1, lvl <= 100 {
+                            primaryPlayerLevel = lvl
+                        }
                     }
                 }
                 partyMembers = members
@@ -695,6 +699,10 @@ final class NativeEngine {
                 let max = (detail["maxHP"] as? Int) ?? Int((detail["maxHP"] as? Double) ?? 0)
                 if cur > 0 || max > 0 {
                     jscRunner.updatePlayerHP(current: cur, max: max)
+                }
+                if let lvl = detail["level"] as? Int, lvl >= 1, lvl <= 100, lvl != primaryPlayerLevel {
+                    primaryPlayerLevel = lvl
+                    rotationCoach.updatePrimaryPlayerLevel(lvl)
                 }
             }
         case "LogLine":
@@ -727,7 +735,8 @@ final class NativeEngine {
         rotationCoach.updatePrimaryPlayer(
             id: primaryPlayerId ?? "",
             name: primaryPlayerName ?? "",
-            job: primaryPlayerJob
+            job: primaryPlayerJob,
+            level: primaryPlayerLevel
         )
         if let pid = primaryPlayerId, !pid.isEmpty {
             onPrimaryPlayerChanged?(pid, primaryPlayerJob)

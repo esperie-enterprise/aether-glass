@@ -3,6 +3,16 @@
 // Every Action/Effect/Tether ID verified directly via XIVAPI v2.
 
 (() => {
+  const oppositeAxisFromHeading = (h) => {
+    const s = Math.sin(h);
+    const c = Math.cos(h);
+    if (Math.abs(c) > 0.85)
+      return 'East / West';
+    if (Math.abs(s) > 0.85)
+      return 'North / South';
+    return (s * c > 0) ? 'NE / SW' : 'NW / SE';
+  };
+
   const triggerSet = {
     id: 'AnotherMerchantsTale',
     zoneId: ZoneId.AnotherMerchantsTale ?? 1317,
@@ -131,11 +141,18 @@
       {
         id: 'AMT Darya Ceaseless Current',
         type: 'StartsUsing',
-        netRegex: { source: 'Darya the Sea-maid', id: 'B326', capture: false },
+        netRegex: { id: 'B327' },
+        suppressSeconds: 5,
         durationSeconds: 8,
-        alertText: (_data, _matches, output) => output.text(),
+        alertText: (_data, matches, output) => {
+          const h = parseFloat(matches.heading);
+          if (Number.isNaN(h))
+            return output.fallback();
+          return output.exa({ axis: oppositeAxisFromHeading(h) });
+        },
         outputStrings: {
-          text: { en: '5x Exaflare Waves — Step Into Cleared Lanes' },
+          exa: { en: '5x Exaflare Waves — Safe Lanes: ${axis} (Step Into Cleared)' },
+          fallback: { en: '5x Exaflare Waves — Step Into Cleared Lanes' },
         },
       },
       {
@@ -407,11 +424,17 @@
       {
         id: 'AMT Lone Swordmaster Will of the Underworld',
         type: 'StartsUsing',
-        netRegex: { id: ['B682', 'B69C', 'B69D', 'B9D4', 'B9D5', 'BA93'], capture: false },
-        suppressSeconds: 5,
-        alertText: (_data, _matches, output) => output.text(),
+        netRegex: { id: ['B682', 'B69C', 'B69D', 'B9D4', 'B9D5', 'BA93'] },
+        suppressSeconds: 4,
+        alertText: (_data, matches, output) => {
+          const h = parseFloat(matches.heading);
+          if (Number.isNaN(h))
+            return output.fallback();
+          return output.safe({ axis: oppositeAxisFromHeading(h) });
+        },
         outputStrings: {
-          text: { en: 'Directional Half-Room Cleave — Align Safe Malefic Side' },
+          safe: { en: 'Half-Room Beam — Safe Side: ${axis} (Align Ring)' },
+          fallback: { en: 'Directional Half-Room Cleave — Align Safe Malefic Side' },
         },
       },
       {

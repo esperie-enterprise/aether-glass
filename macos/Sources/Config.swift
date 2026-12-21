@@ -63,6 +63,9 @@ struct AppConfig: Codable {
     var rotationCoachWidth: Double?
     var rotationCoachHeight: Double?
     var rotationCoachOpacity: Double?
+    var controlPanelX: Double?
+    var controlPanelY: Double?
+    var controlPanelVisible: Bool?
     var overlays: [OverlayConfig]
 
     var resolvedNativeTTS: Bool { nativeTTS ?? true }
@@ -150,6 +153,9 @@ struct AppConfig: Codable {
             rotationCoachWidth: 500,
             rotationCoachHeight: 150,
             rotationCoachOpacity: 0.95,
+            controlPanelX: nil,
+            controlPanelY: nil,
+            controlPanelVisible: true,
             overlays: [
                 OverlayConfig(
                     id: "cactbot-raidboss",

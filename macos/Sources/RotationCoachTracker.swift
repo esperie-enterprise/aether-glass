@@ -62,6 +62,9 @@ struct TrackedOffenseCDSpec: Sendable {
     let isBurstCD: Bool
     let isGCD: Bool
     let maxCharges: Int
+    let minLevel: Int
+    /// Optional level at which `maxCharges` upgrades from 1 -> `maxCharges` (e.g. WAR Infuriate 2nd charge at Lv74, PCT 3rd Living Muse at Lv94).
+    let chargesUpgradeLevel: Int
     /// Optional abilities that reduce this cooldown when cast (e.g. WAR Fell Cleave / Inner Chaos / Decimate / Chaotic Cyclone -> -5s Infuriate).
     let cdReductionTriggers: [String: Double]
 
@@ -72,6 +75,8 @@ struct TrackedOffenseCDSpec: Sendable {
         isBurstCD: Bool = false,
         isGCD: Bool = false,
         maxCharges: Int = 1,
+        minLevel: Int = 1,
+        chargesUpgradeLevel: Int = 1,
         cdReductionTriggers: [String: Double] = [:]
     ) {
         self.abilityIds = Set(ids.map { $0.uppercased() })
@@ -80,11 +85,21 @@ struct TrackedOffenseCDSpec: Sendable {
         self.isBurstCD = isBurstCD
         self.isGCD = isGCD
         self.maxCharges = max(1, maxCharges)
+        self.minLevel = max(1, minLevel)
+        self.chargesUpgradeLevel = max(1, chargesUpgradeLevel)
         var normRed: [String: Double] = [:]
         for (k, v) in cdReductionTriggers {
             normRed[k.uppercased()] = v
         }
         self.cdReductionTriggers = normRed
+    }
+
+    func effectiveMaxCharges(atLevel level: Int) -> Int {
+        guard maxCharges > 1 else { return 1 }
+        if level < chargesUpgradeLevel {
+            return max(1, maxCharges - 1)
+        }
+        return maxCharges
     }
 }
 
@@ -94,13 +109,22 @@ struct TrackedDoTSpec: Sendable {
     let isSelfBuff: Bool
     let refreshThreshold: Double
     let earlyClipThreshold: Double
+    let minLevel: Int
 
-    init(ids: [String], name: String, isSelfBuff: Bool = false, refreshAt: Double = 3.5, earlyClipAbove: Double = 5.0) {
+    init(
+        ids: [String],
+        name: String,
+        isSelfBuff: Bool = false,
+        refreshAt: Double = 3.5,
+        earlyClipAbove: Double = 5.0,
+        minLevel: Int = 1
+    ) {
         self.statusIds = Set(ids.map { $0.uppercased() })
         self.name = name
         self.isSelfBuff = isSelfBuff
         self.refreshThreshold = refreshAt
         self.earlyClipThreshold = earlyClipAbove
+        self.minLevel = max(1, minLevel)
     }
 }
 
@@ -200,6 +224,7 @@ final class RotationCoachTracker {
     private var primaryPlayerId: String = ""
     private var primaryPlayerName: String = ""
     private(set) var primaryPlayerJob: String = "ADV"
+    private(set) var primaryPlayerLevel: Int = 100
 
     // MARK: Live Pull Telemetry
     private var inCombat: Bool = false
@@ -223,23 +248,25 @@ final class RotationCoachTracker {
     private var weaveClipCount: Int = 0
     private var worstClipSeconds: Double = 0.0
 
-    // Cooldown tracking per pull (shared-CD & multi-charge aware!)
+    // Cooldown tracking per pull (shared-CD, multi-charge & level-sync aware!)
     private struct CDState {
         let spec: TrackedOffenseCDSpec
+        let activeMaxCharges: Int
         var uses: Int = 0
         var lastUsedAt: Date?
         var readyAt: Date?
-        /// For multi-charge CDs (`maxCharges >= 2`), live fractional charges (`0.0...maxCharges`).
-        /// Drift ONLY accumulates while capped at `maxCharges` (`cappedSince != nil`)!
+        /// For multi-charge CDs (`activeMaxCharges >= 2`), live fractional charges (`0.0...activeMaxCharges`).
+        /// Drift ONLY accumulates while capped at `activeMaxCharges` (`cappedSince != nil`)!
         var charges: Double
         var lastChargeSyncAt: Date?
         var cappedSince: Date?
         var totalDrift: Double = 0.0
         var burstAlignedUses: Int = 0
 
-        init(spec: TrackedOffenseCDSpec) {
+        init(spec: TrackedOffenseCDSpec, playerLevel: Int = 100) {
             self.spec = spec
-            self.charges = Double(spec.maxCharges)
+            self.activeMaxCharges = spec.effectiveMaxCharges(atLevel: playerLevel)
+            self.charges = Double(self.activeMaxCharges)
         }
     }
     private var cdStates: [String: CDState] = [:] // keyed by spec.name
@@ -306,156 +333,156 @@ final class RotationCoachTracker {
     /// All 21 Dawntrail 7.x The Balance Openers (sourced from `RotationJobDatabase`).
     static var openerDefinitions: [String: OpenerDefinition] { RotationJobDatabase.openerDefinitions }
 
-    /// Core 30s/60s/120s offensive CDs across all 21 Dawntrail combat jobs (XIVAPI v2 verified — shared CDs & charge counts included).
+    /// Core 30s/60s/120s offensive CDs across all 21 Dawntrail combat jobs (XIVAPI v2 verified — shared CDs, charge counts & exact minLevel included).
     private static let jobOffenseCDs: [String: [TrackedOffenseCDSpec]] = [
         // Priority Mains
         "SGE": [
-            TrackedOffenseCDSpec(ids: ["5EF9"], name: "Phlegma III", cooldown: 40, isBurstCD: true, isGCD: true, maxCharges: 2),
-            TrackedOffenseCDSpec(ids: ["90A9"], name: "Psyche", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["5EF5"], name: "Rhizomata", cooldown: 90, isBurstCD: false),
+            TrackedOffenseCDSpec(ids: ["5EE1", "5EF3", "5EF9"], name: "Phlegma", cooldown: 40, isBurstCD: true, isGCD: true, maxCharges: 2, minLevel: 26),
+            TrackedOffenseCDSpec(ids: ["90A9"], name: "Psyche", cooldown: 60, isBurstCD: true, minLevel: 92),
+            TrackedOffenseCDSpec(ids: ["5EF5"], name: "Rhizomata", cooldown: 90, isBurstCD: false, minLevel: 74),
         ],
         "PLD": [
-            TrackedOffenseCDSpec(ids: ["14"], name: "Fight or Flight", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["9039", "1CD7"], name: "Imperator", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["17"], name: "Circle of Scorn", cooldown: 30, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["6493", "1D"], name: "Expiacion", cooldown: 30, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["14"], name: "Fight or Flight", cooldown: 60, isBurstCD: true, minLevel: 2),
+            TrackedOffenseCDSpec(ids: ["9039", "1CD7"], name: "Imperator", cooldown: 60, isBurstCD: true, minLevel: 68),
+            TrackedOffenseCDSpec(ids: ["17"], name: "Circle of Scorn", cooldown: 30, isBurstCD: true, minLevel: 50),
+            TrackedOffenseCDSpec(ids: ["6493", "1D"], name: "Expiacion", cooldown: 30, isBurstCD: true, minLevel: 30),
         ],
         "PCT": [
-            TrackedOffenseCDSpec(ids: ["8773"], name: "Starry Muse", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["8772"], name: "Striking Muse", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["876E", "876F", "8770", "8771"], name: "Living Muse", cooldown: 40, isBurstCD: true, maxCharges: 3),
-            TrackedOffenseCDSpec(ids: ["8774", "8775"], name: "Mog / Madeen", cooldown: 30, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["8773"], name: "Starry Muse", cooldown: 120, isBurstCD: true, minLevel: 70),
+            TrackedOffenseCDSpec(ids: ["8772"], name: "Striking Muse", cooldown: 60, isBurstCD: true, minLevel: 50),
+            TrackedOffenseCDSpec(ids: ["876E", "876F", "8770", "8771"], name: "Living Muse", cooldown: 40, isBurstCD: true, maxCharges: 3, minLevel: 30, chargesUpgradeLevel: 94),
+            TrackedOffenseCDSpec(ids: ["8774", "8775"], name: "Mog / Madeen", cooldown: 30, isBurstCD: true, minLevel: 30),
         ],
         // Other Tanks
         "WAR": [
-            TrackedOffenseCDSpec(ids: ["1CDD"], name: "Inner Release", cooldown: 60, isBurstCD: true),
-            // Upheaval (1CDB) & Orogeny (6498) share CooldownGroup 9 (30s)
-            TrackedOffenseCDSpec(ids: ["1CDB", "6498"], name: "Upheaval / Orogeny", cooldown: 30, isBurstCD: true),
-            // Infuriate (34) has 2 charges (60s recharge) & -5s CD per Beast spender (Fell Cleave/Inner Chaos/Decimate/Chaotic Cyclone)
+            TrackedOffenseCDSpec(ids: ["1CDD", "26"], name: "Inner Release", cooldown: 60, isBurstCD: true, minLevel: 6),
+            // Upheaval (1CDB, Lv64) & Orogeny (6498, Lv86) share CooldownGroup 9 (30s)
+            TrackedOffenseCDSpec(ids: ["1CDB", "6498"], name: "Upheaval / Orogeny", cooldown: 30, isBurstCD: true, minLevel: 64),
+            // Infuriate (34, Lv50) has 2 charges at Lv74+ (60s recharge) & -5s CD per Beast spender
             TrackedOffenseCDSpec(
-                ids: ["34"], name: "Infuriate", cooldown: 60, isBurstCD: false, maxCharges: 2,
+                ids: ["34"], name: "Infuriate", cooldown: 60, isBurstCD: false, maxCharges: 2, minLevel: 50, chargesUpgradeLevel: 74,
                 cdReductionTriggers: ["DDD": 5.0, "4051": 5.0, "DDE": 5.0, "404F": 5.0]
             ),
         ],
         "DRK": [
-            TrackedOffenseCDSpec(ids: ["1CDE"], name: "Delirium", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["4058"], name: "Living Shadow", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["649D"], name: "Shadowbringer", cooldown: 60, isBurstCD: true, maxCharges: 2),
-            // Carve and Spit (E3B) & Abyssal Drain (E39) share CooldownGroup 10 (60s)
-            TrackedOffenseCDSpec(ids: ["E3B", "E39"], name: "Carve / Abyssal", cooldown: 60, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["1CDE"], name: "Delirium", cooldown: 60, isBurstCD: true, minLevel: 68),
+            TrackedOffenseCDSpec(ids: ["4058"], name: "Living Shadow", cooldown: 120, isBurstCD: true, minLevel: 80),
+            TrackedOffenseCDSpec(ids: ["649D"], name: "Shadowbringer", cooldown: 60, isBurstCD: true, maxCharges: 2, minLevel: 90),
+            // Carve and Spit (E3B, Lv60) & Abyssal Drain (E39, Lv56) share CooldownGroup 10 (60s)
+            TrackedOffenseCDSpec(ids: ["E3B", "E39"], name: "Carve / Abyssal", cooldown: 60, isBurstCD: true, minLevel: 56),
         ],
         "GNB": [
-            TrackedOffenseCDSpec(ids: ["3F0A"], name: "No Mercy", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["3F12"], name: "Gnashing Fang", cooldown: 30, isBurstCD: true, isGCD: true),
-            TrackedOffenseCDSpec(ids: ["3F24"], name: "Bloodfest", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["3F1F"], name: "Bow Shock", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["3F25", "3F10"], name: "Blasting Zone", cooldown: 30, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["3F0A"], name: "No Mercy", cooldown: 60, isBurstCD: true, minLevel: 2),
+            TrackedOffenseCDSpec(ids: ["3F12"], name: "Gnashing Fang", cooldown: 30, isBurstCD: true, isGCD: true, minLevel: 60),
+            TrackedOffenseCDSpec(ids: ["3F24"], name: "Bloodfest", cooldown: 120, isBurstCD: true, minLevel: 76),
+            TrackedOffenseCDSpec(ids: ["3F1F"], name: "Bow Shock", cooldown: 60, isBurstCD: true, minLevel: 62),
+            TrackedOffenseCDSpec(ids: ["3F25", "3F10"], name: "Blasting Zone", cooldown: 30, isBurstCD: true, minLevel: 18),
         ],
         // Other Healers
         "WHM": [
-            TrackedOffenseCDSpec(ids: ["DF3"], name: "Assize", cooldown: 40, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["88"], name: "Presence of Mind", cooldown: 120, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["DF3"], name: "Assize", cooldown: 40, isBurstCD: true, minLevel: 56),
+            TrackedOffenseCDSpec(ids: ["88"], name: "Presence of Mind", cooldown: 120, isBurstCD: true, minLevel: 30),
         ],
         "SCH": [
-            TrackedOffenseCDSpec(ids: ["A6"], name: "Aetherflow", cooldown: 60, isBurstCD: false),
-            TrackedOffenseCDSpec(ids: ["1D0C"], name: "Chain Stratagem", cooldown: 120, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["A6"], name: "Aetherflow", cooldown: 60, isBurstCD: false, minLevel: 45),
+            TrackedOffenseCDSpec(ids: ["1D0C"], name: "Chain Stratagem", cooldown: 120, isBurstCD: true, minLevel: 66),
         ],
         "AST": [
-            TrackedOffenseCDSpec(ids: ["40A8"], name: "Divination", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["1D0F"], name: "Earthly Star", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["E16"], name: "Lightspeed", cooldown: 60, isBurstCD: false, maxCharges: 2),
+            TrackedOffenseCDSpec(ids: ["40A8"], name: "Divination", cooldown: 120, isBurstCD: true, minLevel: 50),
+            TrackedOffenseCDSpec(ids: ["1D0F"], name: "Earthly Star", cooldown: 60, isBurstCD: true, minLevel: 62),
+            TrackedOffenseCDSpec(ids: ["E16"], name: "Lightspeed", cooldown: 60, isBurstCD: false, maxCharges: 2, minLevel: 6, chargesUpgradeLevel: 88),
         ],
         // Melee DPS
         "MNK": [
-            TrackedOffenseCDSpec(ids: ["1CE3"], name: "Riddle of Fire", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["1CE4"], name: "Brotherhood", cooldown: 120, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["1CE3"], name: "Riddle of Fire", cooldown: 60, isBurstCD: true, minLevel: 68),
+            TrackedOffenseCDSpec(ids: ["1CE4"], name: "Brotherhood", cooldown: 120, isBurstCD: true, minLevel: 70),
         ],
         "DRG": [
-            TrackedOffenseCDSpec(ids: ["55"], name: "Lance Charge", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["DE5"], name: "Battle Litany", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["405E", "5C"], name: "High Jump", cooldown: 30, isBurstCD: false),
-            TrackedOffenseCDSpec(ids: ["DE3"], name: "Geirskogul", cooldown: 60, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["55"], name: "Lance Charge", cooldown: 60, isBurstCD: true, minLevel: 30),
+            TrackedOffenseCDSpec(ids: ["DE5"], name: "Battle Litany", cooldown: 120, isBurstCD: true, minLevel: 52),
+            TrackedOffenseCDSpec(ids: ["405E", "5C"], name: "High Jump", cooldown: 30, isBurstCD: false, minLevel: 30),
+            TrackedOffenseCDSpec(ids: ["DE3"], name: "Geirskogul", cooldown: 60, isBurstCD: true, minLevel: 60),
         ],
         "NIN": [
-            TrackedOffenseCDSpec(ids: ["905E"], name: "Kunai's Bane", cooldown: 60, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["905D", "8C8"], name: "Dokumori", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["DEE"], name: "Dream Within a Dream", cooldown: 60, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["905E", "8D2"], name: "Kunai's Bane", cooldown: 60, isBurstCD: true, minLevel: 18),
+            TrackedOffenseCDSpec(ids: ["905D", "8C8"], name: "Dokumori", cooldown: 120, isBurstCD: true, minLevel: 15),
+            TrackedOffenseCDSpec(ids: ["DEE"], name: "Dream Within a Dream", cooldown: 60, isBurstCD: true, minLevel: 56),
         ],
         "SAM": [
-            TrackedOffenseCDSpec(ids: ["1D4B"], name: "Meikyo Shisui", cooldown: 55, isBurstCD: true, maxCharges: 2),
-            TrackedOffenseCDSpec(ids: ["4062"], name: "Ikishoten", cooldown: 120, isBurstCD: true),
-            // Hissatsu: Senei (4061) & Hissatsu: Guren (1D48) share CooldownGroup 22 (120s)
-            TrackedOffenseCDSpec(ids: ["4061", "1D48"], name: "Senei / Guren", cooldown: 120, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["1D4B"], name: "Meikyo Shisui", cooldown: 55, isBurstCD: true, maxCharges: 2, minLevel: 50, chargesUpgradeLevel: 88),
+            TrackedOffenseCDSpec(ids: ["4062"], name: "Ikishoten", cooldown: 120, isBurstCD: true, minLevel: 68),
+            // Hissatsu: Senei (4061, Lv72) & Hissatsu: Guren (1D48, Lv70) share CooldownGroup 22 (120s)
+            TrackedOffenseCDSpec(ids: ["4061", "1D48"], name: "Senei / Guren", cooldown: 120, isBurstCD: true, minLevel: 70),
         ],
         "RPR": [
-            TrackedOffenseCDSpec(ids: ["5F55"], name: "Arcane Circle", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["5F49"], name: "Gluttony", cooldown: 60, isBurstCD: true),
-            // Soul Slice (5F3C) & Soul Scythe (5F3D) share CooldownGroup 9 (30s, 2 charges)
-            TrackedOffenseCDSpec(ids: ["5F3C", "5F3D"], name: "Soul Slice / Scythe", cooldown: 30, isBurstCD: false, isGCD: true, maxCharges: 2),
+            TrackedOffenseCDSpec(ids: ["5F55"], name: "Arcane Circle", cooldown: 120, isBurstCD: true, minLevel: 72),
+            TrackedOffenseCDSpec(ids: ["5F49"], name: "Gluttony", cooldown: 60, isBurstCD: true, minLevel: 76),
+            // Soul Slice (5F3C, Lv60) & Soul Scythe (5F3D, Lv65) share CooldownGroup 9 (30s, 2 charges at Lv78+)
+            TrackedOffenseCDSpec(ids: ["5F3C", "5F3D"], name: "Soul Slice / Scythe", cooldown: 30, isBurstCD: false, isGCD: true, maxCharges: 2, minLevel: 60, chargesUpgradeLevel: 78),
         ],
         "VPR": [
-            TrackedOffenseCDSpec(ids: ["8757"], name: "Serpent's Ire", cooldown: 120, isBurstCD: true),
-            // Vicewinder (873C) & Vicepit (873F) share CooldownGroup 15 (40s, 2 charges)
-            TrackedOffenseCDSpec(ids: ["873C", "873F"], name: "Vicewinder / Vicepit", cooldown: 40, isBurstCD: true, isGCD: true, maxCharges: 2),
+            TrackedOffenseCDSpec(ids: ["8757"], name: "Serpent's Ire", cooldown: 120, isBurstCD: true, minLevel: 86),
+            // Vicewinder (873C, Lv65) & Vicepit (873F, Lv70) share CooldownGroup 15 (40s, 2 charges)
+            TrackedOffenseCDSpec(ids: ["873C", "873F"], name: "Vicewinder / Vicepit", cooldown: 40, isBurstCD: true, isGCD: true, maxCharges: 2, minLevel: 65),
         ],
         // Physical Ranged
         "BRD": [
-            TrackedOffenseCDSpec(ids: ["65"], name: "Raging Strikes", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["76"], name: "Battle Voice", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["64B9"], name: "Radiant Finale", cooldown: 110, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["DE6"], name: "Empyreal Arrow", cooldown: 15, isBurstCD: false),
+            TrackedOffenseCDSpec(ids: ["65"], name: "Raging Strikes", cooldown: 120, isBurstCD: true, minLevel: 4),
+            TrackedOffenseCDSpec(ids: ["76"], name: "Battle Voice", cooldown: 120, isBurstCD: true, minLevel: 50),
+            TrackedOffenseCDSpec(ids: ["64B9"], name: "Radiant Finale", cooldown: 110, isBurstCD: true, minLevel: 90),
+            TrackedOffenseCDSpec(ids: ["DE6"], name: "Empyreal Arrow", cooldown: 15, isBurstCD: false, minLevel: 54),
         ],
         "MCH": [
-            TrackedOffenseCDSpec(ids: ["B3E"], name: "Wildfire", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["1CF6"], name: "Barrel Stabilizer", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["4074"], name: "Air Anchor", cooldown: 40, isBurstCD: false, isGCD: true),
-            // Drill (4072) & Bioblaster (4073) share CooldownGroup 5 (20s, 2 charges)
-            TrackedOffenseCDSpec(ids: ["4072", "4073"], name: "Drill / Bioblaster", cooldown: 20, isBurstCD: false, isGCD: true, maxCharges: 2),
-            TrackedOffenseCDSpec(ids: ["64BC"], name: "Chain Saw", cooldown: 60, isBurstCD: true, isGCD: true),
+            TrackedOffenseCDSpec(ids: ["B3E"], name: "Wildfire", cooldown: 120, isBurstCD: true, minLevel: 45),
+            TrackedOffenseCDSpec(ids: ["1CF6"], name: "Barrel Stabilizer", cooldown: 120, isBurstCD: true, minLevel: 66),
+            TrackedOffenseCDSpec(ids: ["4074"], name: "Air Anchor", cooldown: 40, isBurstCD: false, isGCD: true, minLevel: 76),
+            // Drill (4072, Lv58) & Bioblaster (4073, Lv72) share CooldownGroup 5 (20s, 2 charges at Lv98+)
+            TrackedOffenseCDSpec(ids: ["4072", "4073"], name: "Drill / Bioblaster", cooldown: 20, isBurstCD: false, isGCD: true, maxCharges: 2, minLevel: 58, chargesUpgradeLevel: 98),
+            TrackedOffenseCDSpec(ids: ["64BC"], name: "Chain Saw", cooldown: 60, isBurstCD: true, isGCD: true, minLevel: 90),
         ],
         "DNC": [
-            TrackedOffenseCDSpec(ids: ["3E7D"], name: "Standard Step", cooldown: 30, isBurstCD: false, isGCD: true),
-            TrackedOffenseCDSpec(ids: ["3E7E"], name: "Technical Step", cooldown: 120, isBurstCD: true, isGCD: true),
-            TrackedOffenseCDSpec(ids: ["3E8B"], name: "Devilment", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["3E8D"], name: "Flourish", cooldown: 60, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["3E7D"], name: "Standard Step", cooldown: 30, isBurstCD: false, isGCD: true, minLevel: 15),
+            TrackedOffenseCDSpec(ids: ["3E7E"], name: "Technical Step", cooldown: 120, isBurstCD: true, isGCD: true, minLevel: 70),
+            TrackedOffenseCDSpec(ids: ["3E8B"], name: "Devilment", cooldown: 120, isBurstCD: true, minLevel: 62),
+            TrackedOffenseCDSpec(ids: ["3E8D"], name: "Flourish", cooldown: 60, isBurstCD: true, minLevel: 72),
         ],
         // Casters
         "BLM": [
-            TrackedOffenseCDSpec(ids: ["DF5"], name: "Ley Lines", cooldown: 120, isBurstCD: true, maxCharges: 2),
-            TrackedOffenseCDSpec(ids: ["9E"], name: "Manafont", cooldown: 100, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["64C4"], name: "Amplifier", cooldown: 120, isBurstCD: true),
+            TrackedOffenseCDSpec(ids: ["DF5"], name: "Ley Lines", cooldown: 120, isBurstCD: true, maxCharges: 2, minLevel: 52, chargesUpgradeLevel: 96),
+            TrackedOffenseCDSpec(ids: ["9E"], name: "Manafont", cooldown: 100, isBurstCD: true, minLevel: 30),
+            TrackedOffenseCDSpec(ids: ["64C4"], name: "Amplifier", cooldown: 120, isBurstCD: true, minLevel: 86),
         ],
         "SMN": [
-            TrackedOffenseCDSpec(ids: ["64C9"], name: "Searing Light", cooldown: 120, isBurstCD: true),
-            // Energy Drain (407C) & Energy Siphon (407E) share CooldownGroup 12 (60s)
-            TrackedOffenseCDSpec(ids: ["407C", "407E"], name: "Energy Drain / Siphon", cooldown: 60, isBurstCD: false),
+            TrackedOffenseCDSpec(ids: ["64C9"], name: "Searing Light", cooldown: 120, isBurstCD: true, minLevel: 66),
+            // Energy Drain (407C, Lv10) & Energy Siphon (407E, Lv52) share CooldownGroup 12 (60s)
+            TrackedOffenseCDSpec(ids: ["407C", "407E"], name: "Energy Drain / Siphon", cooldown: 60, isBurstCD: false, minLevel: 10),
         ],
         "RDM": [
-            TrackedOffenseCDSpec(ids: ["1D60"], name: "Embolden", cooldown: 120, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["1D61"], name: "Manafication", cooldown: 110, isBurstCD: true),
-            TrackedOffenseCDSpec(ids: ["1D5D"], name: "Fleche", cooldown: 25, isBurstCD: false),
-            TrackedOffenseCDSpec(ids: ["1D5F"], name: "Contre Sixte", cooldown: 35, isBurstCD: false),
+            TrackedOffenseCDSpec(ids: ["1D60"], name: "Embolden", cooldown: 120, isBurstCD: true, minLevel: 58),
+            TrackedOffenseCDSpec(ids: ["1D61"], name: "Manafication", cooldown: 110, isBurstCD: true, minLevel: 60),
+            TrackedOffenseCDSpec(ids: ["1D5D"], name: "Fleche", cooldown: 25, isBurstCD: false, minLevel: 45),
+            TrackedOffenseCDSpec(ids: ["1D5F"], name: "Contre Sixte", cooldown: 35, isBurstCD: false, minLevel: 56),
         ],
     ]
 
-    /// Tracked DoTs & core upkeep self-buffs (XIVAPI v2 Status IDs).
+    /// Tracked DoTs & core upkeep self-buffs across all sync levels (XIVAPI v2 Status IDs + exact minLevel).
     private static let jobDoTs: [String: [TrackedDoTSpec]] = [
-        "SGE": [TrackedDoTSpec(ids: ["A38"], name: "Eukrasian Dosis III")],
-        "WHM": [TrackedDoTSpec(ids: ["74F"], name: "Dia")],
-        "SCH": [TrackedDoTSpec(ids: ["767"], name: "Biolysis")],
-        "AST": [TrackedDoTSpec(ids: ["759"], name: "Combust III")],
-        "WAR": [TrackedDoTSpec(ids: ["A75"], name: "Surging Tempest", isSelfBuff: true, refreshAt: 6.0, earlyClipAbove: 45.0)],
-        "GNB": [TrackedDoTSpec(ids: ["72D"], name: "Sonic Break", refreshAt: 0.0, earlyClipAbove: 20.0)],
-        "MNK": [TrackedDoTSpec(ids: ["BB9"], name: "Disciplined Fist", isSelfBuff: true, refreshAt: 4.0, earlyClipAbove: 10.0)],
-        "DRG": [TrackedDoTSpec(ids: ["A9F"], name: "Chaotic Spring")],
-        "SAM": [TrackedDoTSpec(ids: ["4CC"], name: "Higanbana", refreshAt: 4.0, earlyClipAbove: 10.0)],
-        "RPR": [TrackedDoTSpec(ids: ["A1A"], name: "Death's Design", refreshAt: 5.0, earlyClipAbove: 45.0)],
-        "VPR": [TrackedDoTSpec(ids: ["E53", "1003"], name: "Noxious Gnash", refreshAt: 5.0, earlyClipAbove: 30.0)],
+        "SGE": [TrackedDoTSpec(ids: ["A36", "A37", "A38"], name: "Eukrasian Dosis", minLevel: 30)],
+        "WHM": [TrackedDoTSpec(ids: ["8F", "90", "74F"], name: "Dia / Aero", minLevel: 4)],
+        "SCH": [TrackedDoTSpec(ids: ["B3", "BD", "767"], name: "Biolysis / Bio", minLevel: 2)],
+        "AST": [TrackedDoTSpec(ids: ["346", "34B", "759"], name: "Combust", minLevel: 4)],
+        "WAR": [TrackedDoTSpec(ids: ["A75"], name: "Surging Tempest", isSelfBuff: true, refreshAt: 6.0, earlyClipAbove: 45.0, minLevel: 50)],
+        "GNB": [TrackedDoTSpec(ids: ["72D"], name: "Sonic Break", refreshAt: 0.0, earlyClipAbove: 20.0, minLevel: 54)],
+        "MNK": [TrackedDoTSpec(ids: ["BB9"], name: "Disciplined Fist", isSelfBuff: true, refreshAt: 4.0, earlyClipAbove: 10.0, minLevel: 18)],
+        "DRG": [TrackedDoTSpec(ids: ["76", "A9F"], name: "Chaotic Spring", minLevel: 50)],
+        "SAM": [TrackedDoTSpec(ids: ["4CC"], name: "Higanbana", refreshAt: 4.0, earlyClipAbove: 10.0, minLevel: 30)],
+        "RPR": [TrackedDoTSpec(ids: ["A1A"], name: "Death's Design", refreshAt: 5.0, earlyClipAbove: 45.0, minLevel: 10)],
+        "VPR": [TrackedDoTSpec(ids: ["E53", "1003"], name: "Noxious Gnash", refreshAt: 5.0, earlyClipAbove: 30.0, minLevel: 10)],
         "BRD": [
-            TrackedDoTSpec(ids: ["4B0"], name: "Caustic Bite", refreshAt: 4.0, earlyClipAbove: 8.0),
-            TrackedDoTSpec(ids: ["4B1"], name: "Stormbite", refreshAt: 4.0, earlyClipAbove: 8.0),
+            TrackedDoTSpec(ids: ["7C", "4B0"], name: "Caustic Bite", refreshAt: 4.0, earlyClipAbove: 8.0, minLevel: 2),
+            TrackedDoTSpec(ids: ["81", "4B1"], name: "Stormbite", refreshAt: 4.0, earlyClipAbove: 8.0, minLevel: 30),
         ],
-        "BLM": [TrackedDoTSpec(ids: ["F1F", "F20"], name: "High Thunder", refreshAt: 3.5, earlyClipAbove: 6.0)],
+        "BLM": [TrackedDoTSpec(ids: ["A1", "A3", "F1F", "F20"], name: "High Thunder", refreshAt: 3.5, earlyClipAbove: 6.0, minLevel: 6)],
     ]
 
     /// Tracked `Ready` procs across ALL 21 jobs.
@@ -543,25 +570,39 @@ final class RotationCoachTracker {
 
     // MARK: Lifecycle & Controls
 
-    func updatePrimaryPlayer(id: String, name: String, job: String) {
+    func updatePrimaryPlayer(id: String, name: String, job: String, level: Int? = nil) {
         if !id.isEmpty { primaryPlayerId = id.uppercased() }
         if !name.isEmpty { primaryPlayerName = name }
+        var needsRebuild = false
+        if let lvl = level, lvl >= 1, lvl <= 100, lvl != primaryPlayerLevel {
+            primaryPlayerLevel = lvl
+            needsRebuild = true
+        }
         if !job.isEmpty && job != "ADV" {
             let changed = (job != primaryPlayerJob)
             primaryPlayerJob = job
             if changed {
-                rebuildJobTrackers()
+                needsRebuild = true
                 if activeOpener != nil && activeOpener?.job != job {
-                    // Auto-switch opener if user switches between SGE/PLD/PCT
                     if let def = Self.openerDefinitions[job] {
                         startOpenerDrill(forJob: def.job)
                     } else {
                         stopOpenerDrill()
                     }
                 }
-                emitSnapshot()
             }
         }
+        if needsRebuild {
+            rebuildJobTrackers()
+            emitSnapshot()
+        }
+    }
+
+    func updatePrimaryPlayerLevel(_ level: Int) {
+        guard level >= 1, level <= 100, level != primaryPlayerLevel else { return }
+        primaryPlayerLevel = level
+        rebuildJobTrackers()
+        emitSnapshot()
     }
 
     func updateZoneName(_ name: String) {
@@ -628,11 +669,11 @@ final class RotationCoachTracker {
 
     private func rebuildJobTrackers() {
         cdStates.removeAll()
-        for spec in Self.jobOffenseCDs[primaryPlayerJob] ?? [] {
-            cdStates[spec.name] = CDState(spec: spec)
+        for spec in Self.jobOffenseCDs[primaryPlayerJob] ?? [] where primaryPlayerLevel >= spec.minLevel {
+            cdStates[spec.name] = CDState(spec: spec, playerLevel: primaryPlayerLevel)
         }
         dotStates.removeAll()
-        for spec in Self.jobDoTs[primaryPlayerJob] ?? [] {
+        for spec in Self.jobDoTs[primaryPlayerJob] ?? [] where primaryPlayerLevel >= spec.minLevel {
             dotStates[spec.name] = DoTState(spec: spec)
         }
     }
@@ -687,6 +728,27 @@ final class RotationCoachTracker {
         guard enabled, let code = fields.first else { return }
 
         switch code {
+        case "03":
+            // AddCombatant (`03|ts|id|name|jobHex|levelHex|...`) — authoritative live synced level on every zone/duty entry!
+            if fields.count > 5, isPrimaryPlayer(id: fields[2], name: fields[3]) {
+                if let lvl = Int(fields[5].trimmingCharacters(in: .whitespaces), radix: 16), lvl >= 1, lvl <= 100 {
+                    updatePrimaryPlayerLevel(lvl)
+                }
+            }
+
+        case "261":
+            // CombatantMemory (`261|ts|Change|id|...|Level|<hex>|...`) — catches dynamic FATE/duty level sync mid-zone!
+            if fields.count > 5, isPrimaryPlayer(id: fields[3], name: "") {
+                var i = 4
+                while i + 1 < fields.count {
+                    if fields[i] == "Level", let lvl = Int(fields[i + 1], radix: 16), lvl >= 1, lvl <= 100 {
+                        updatePrimaryPlayerLevel(lvl)
+                        break
+                    }
+                    i += 2
+                }
+            }
+
         case "260":
             // InCombat (`260|ts|inACTCombat|inGameCombat|isACTCombatChanged|isGameCombatChanged`)
             let actFlag = fields.count > 2 && fields[2] == "1"
@@ -803,7 +865,7 @@ final class RotationCoachTracker {
             // Seed initial ready/cap time for CDs so we don't flag drift before opener finishes
             for (k, var st) in cdStates {
                 st.readyAt = now.addingTimeInterval(8.0)
-                st.charges = Double(st.spec.maxCharges)
+                st.charges = Double(st.activeMaxCharges)
                 st.lastChargeSyncAt = now
                 st.cappedSince = now.addingTimeInterval(8.0)
                 cdStates[k] = st
@@ -845,6 +907,9 @@ final class RotationCoachTracker {
             lastEventTime = now
             return
         }
+
+        // Belt-and-suspenders synced level inference if player casts a lower-tier synced skill mid-dungeon
+        inferSyncedLevelFromAction(aid)
 
         lastEventTime = now
         recentPlayerActionTimes[aid] = now
@@ -929,9 +994,9 @@ final class RotationCoachTracker {
             var modified = false
             // 2a. Handle CD-reduction triggers (e.g. WAR Fell Cleave / Inner Chaos / Decimate / Chaotic Cyclone -> -5s Infuriate)
             if let reductionSecs = st.spec.cdReductionTriggers[aid] {
-                if st.spec.maxCharges > 1 {
+                if st.activeMaxCharges > 1 {
                     syncCDCharges(state: &st, now: now)
-                    let maxC = Double(st.spec.maxCharges)
+                    let maxC = Double(st.activeMaxCharges)
                     let prevC = st.charges
                     st.charges = min(maxC, st.charges + reductionSecs / st.spec.cooldown)
                     if prevC < maxC && st.charges >= maxC {
@@ -946,7 +1011,7 @@ final class RotationCoachTracker {
 
             // 2b. Handle direct use of this CD (including ANY shared-cooldown sibling ability!)
             if st.spec.abilityIds.contains(aid) {
-                if st.spec.maxCharges > 1 {
+                if st.activeMaxCharges > 1 {
                     syncCDCharges(state: &st, now: now)
                     // Multi-charge CDs ONLY drift if ALL charges were capped (`cappedSince != nil`)!
                     // Using 1+ charge keeps the cooldown rolling -> ZERO drift while recharging!
@@ -1249,7 +1314,7 @@ final class RotationCoachTracker {
         for (_, var st) in cdStates.sorted(by: { $0.value.spec.cooldown > $1.value.spec.cooldown }) {
             let possible = max(1, Int(floor(duration / st.spec.cooldown)) + 1)
             var finalDrift = st.totalDrift
-            if st.spec.maxCharges > 1 {
+            if st.activeMaxCharges > 1 {
                 syncCDCharges(state: &st, now: now)
                 if let cap = st.cappedSince, now > cap {
                     finalDrift += min(now.timeIntervalSince(cap), st.spec.cooldown)
@@ -1432,14 +1497,14 @@ final class RotationCoachTracker {
 
             // 2. Cooldown Drift Nudges (> 2.5s off CD for 1-charge, or > 2.5s CAPPED at max charges for multi-charge!)
             for (_, var st) in cdStates.sorted(by: { $0.value.spec.cooldown > $1.value.spec.cooldown }) {
-                if st.spec.maxCharges > 1 {
+                if st.activeMaxCharges > 1 {
                     syncCDCharges(state: &st, now: now)
                     if let cap = st.cappedSince, now > cap {
                         let drift = now.timeIntervalSince(cap)
                         if drift >= 2.5 {
                             nudges.append(CoachNudge(
                                 tag: "DRIFT",
-                                message: String(format: "%@ CAPPED (%d/%d)! (+%.1fs)", st.spec.name, st.spec.maxCharges, st.spec.maxCharges, drift),
+                                message: String(format: "%@ CAPPED (%d/%d)! (+%.1fs)", st.spec.name, st.activeMaxCharges, st.activeMaxCharges, drift),
                                 urgency: .warn
                             ))
                         }
@@ -1527,14 +1592,14 @@ final class RotationCoachTracker {
     // MARK: Continuous Mid-Fight Priority Advisor (SGE / PLD / PCT + 18-Job Fallback)
 
     private func updateLivePriorityStateForAbility(aid: String, now: Date) {
-        // SGE Phlegma 2-charge recharge tracker (40s/charge)
+        // SGE Phlegma 2-charge recharge tracker (40s/charge, all tiers: Phlegma / II / III)
         if primaryPlayerJob == "SGE" {
             syncSgePhlegmaCharges(now: now)
-            if aid == "5EF9" { // Phlegma III
+            if aid == "5EF9" || aid == "5EF3" || aid == "5EE1" { // Phlegma III / II / I
                 sgePhlegmaCharges = max(0.0, sgePhlegmaCharges - 1.0)
             } else if aid == "5EE2" { // Eukrasia
                 activeSelfBuffs["A2E"] = now.addingTimeInterval(15.0)
-            } else if aid == "5EFA" { // Eukrasian Dosis III consumes Eukrasia
+            } else if aid == "5EFA" || aid == "5EF4" || aid == "5EE5" { // Eukrasian Dosis III / II / I
                 activeSelfBuffs.removeValue(forKey: "A2E")
             }
         }
@@ -1683,10 +1748,10 @@ final class RotationCoachTracker {
     }
 
     /// Advances a multi-charge CD's fractional charge count to `now` and tracks exact `cappedSince` time.
-    /// Zero drift while `charges < maxCharges` (recharging)!
+    /// Zero drift while `charges < activeMaxCharges` (recharging)!
     private func syncCDCharges(state: inout CDState, now: Date) {
-        guard state.spec.maxCharges > 1 else { return }
-        let maxC = Double(state.spec.maxCharges)
+        guard state.activeMaxCharges > 1 else { return }
+        let maxC = Double(state.activeMaxCharges)
         if let prev = state.lastChargeSyncAt {
             let dt = max(0.0, now.timeIntervalSince(prev))
             if state.charges < maxC {
@@ -1709,7 +1774,7 @@ final class RotationCoachTracker {
 
     private func cdCharges(_ name: String, now: Date) -> Double {
         guard var st = cdStates[name] else { return 0.0 }
-        if st.spec.maxCharges > 1 {
+        if st.activeMaxCharges > 1 {
             syncCDCharges(state: &st, now: now)
             return st.charges
         }
@@ -1718,8 +1783,9 @@ final class RotationCoachTracker {
     }
 
     private func cdRemaining(_ name: String, now: Date) -> Double {
-        guard var st = cdStates[name] else { return 0.0 }
-        if st.spec.maxCharges > 1 {
+        // Return 999s for abilities locked by level sync so Priority Advisors NEVER recommend unusable skills!
+        guard var st = cdStates[name] else { return 999.0 }
+        if st.activeMaxCharges > 1 {
             syncCDCharges(state: &st, now: now)
             if st.charges >= 1.0 { return 0.0 }
             return max(0.0, (1.0 - st.charges) * st.spec.cooldown)
@@ -1750,10 +1816,19 @@ final class RotationCoachTracker {
         // Other Tanks
         case "DRK": return computeDRKPriority(now: now)
         case "GNB": return computeGNBPriority(now: now)
-        // Other Healers
-        case "WHM": return computeHealerPriority(now: now, dotName: "Dia", filler: "Glare III", burstProcId: "F27", burstProcName: "Glare IV", weaveOrder: [("Presence of Mind", "120s Haste!"), ("Assize", "40s Burst oGCD")])
-        case "SCH": return computeHealerPriority(now: now, dotName: "Biolysis", filler: "Broil IV", burstProcId: nil, burstProcName: "", weaveOrder: [("Chain Stratagem", "2m Raid Buff!"), ("Aetherflow", "60s +3 Flow")], procWeave: ("F2A", "Baneful Impaction", "Lv92 DoT oGCD!"))
-        case "AST": return computeHealerPriority(now: now, dotName: "Combust III", filler: "Fall Malefic", burstProcId: nil, burstProcName: "", weaveOrder: [("Divination", "2m Raid Buff!"), ("Earthly Star", "60s Star!"), ("Lightspeed", "60s Swift!")], procWeave: ("F35", "Oracle", "Lv92 Burst oGCD!"))
+        // Other Healers (level-sync aware!)
+        case "WHM":
+            let whmDot = primaryPlayerLevel >= 72 ? "Dia" : (primaryPlayerLevel >= 46 ? "Aero II" : "Aero")
+            let whmFiller = primaryPlayerLevel >= 82 ? "Glare III" : (primaryPlayerLevel >= 72 ? "Glare" : "Stone")
+            return computeHealerPriority(now: now, dotKey: "Dia / Aero", dotLabel: whmDot, filler: whmFiller, burstProcId: primaryPlayerLevel >= 92 ? "F27" : nil, burstProcName: "Glare IV", weaveOrder: [("Presence of Mind", "120s Haste!"), ("Assize", "40s Burst oGCD")])
+        case "SCH":
+            let schDot = primaryPlayerLevel >= 72 ? "Biolysis" : (primaryPlayerLevel >= 26 ? "Bio II" : "Bio")
+            let schFiller = primaryPlayerLevel >= 82 ? "Broil IV" : (primaryPlayerLevel >= 54 ? "Broil" : "Ruin")
+            return computeHealerPriority(now: now, dotKey: "Biolysis / Bio", dotLabel: schDot, filler: schFiller, burstProcId: nil, burstProcName: "", weaveOrder: [("Chain Stratagem", "2m Raid Buff!"), ("Aetherflow", "60s +3 Flow")], procWeave: primaryPlayerLevel >= 92 ? ("F2A", "Baneful Impaction", "Lv92 DoT oGCD!") : nil)
+        case "AST":
+            let astDot = primaryPlayerLevel >= 72 ? "Combust III" : (primaryPlayerLevel >= 46 ? "Combust II" : "Combust")
+            let astFiller = primaryPlayerLevel >= 82 ? "Fall Malefic" : "Malefic"
+            return computeHealerPriority(now: now, dotKey: "Combust", dotLabel: astDot, filler: astFiller, burstProcId: nil, burstProcName: "", weaveOrder: [("Divination", "2m Raid Buff!"), ("Earthly Star", "60s Star!"), ("Lightspeed", "60s Swift!")], procWeave: primaryPlayerLevel >= 92 ? ("F35", "Oracle", "Lv92 Burst oGCD!") : nil)
         // Melee DPS
         case "MNK": return computeMNKPriority(now: now)
         case "DRG": return computeDRGPriority(now: now)
@@ -1774,22 +1849,26 @@ final class RotationCoachTracker {
     }
 
     private func computeWARPriority(now: Date, burstLive: Bool) -> LivePriorityAdvice {
+        let lvl = primaryPlayerLevel
+        let hasTempest = dotStates["Surging Tempest"] != nil
         let tempestRem = dotStates["Surging Tempest"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
         let irActive = hasActiveBuff("499", now: now)
+        let irName = lvl >= 70 ? "Inner Release" : "Berserk"
         let irCD = cdRemaining("Inner Release", now: now)
         let uphCD = cdRemaining("Upheaval / Orogeny", now: now)
         let infCharges = cdCharges("Infuriate", now: now)
+        let infCapThreshold = (cdStates["Infuriate"]?.activeMaxCharges ?? 1) > 1 ? 1.85 : 0.99
 
-        // 1. Weave Priority
+        // 1. Weave Priority (level-sync gated!)
         var weave: String? = nil
         var weaveReason = ""
-        if irCD <= 0.5 && tempestRem > 6.0 && !irActive {
-            weave = "Inner Release"; weaveReason = "60s Crit/DH Burst!"
+        if irCD <= 0.5 && (!hasTempest || tempestRem > 6.0) && !irActive {
+            weave = irName; weaveReason = lvl >= 70 ? "60s Crit/DH Burst!" : "60s Crit Burst!"
         } else if hasActiveBuff("F3D", now: now) {
             weave = "Primal Wrath"; weaveReason = "Spend Wrathful!"
-        } else if uphCD <= 0.5 && tempestRem > 1.0 {
-            weave = "Upheaval / Orogeny"; weaveReason = "30s oGCD Ready!"
-        } else if (infCharges >= 1.85 || (burstLive && infCharges >= 1.0)) && !hasActiveBuff("769", now: now) && !irActive {
+        } else if uphCD <= 0.5 && (!hasTempest || tempestRem > 1.0) {
+            weave = lvl >= 86 ? "Upheaval / Orogeny" : "Upheaval"; weaveReason = "30s oGCD Ready!"
+        } else if cdStates["Infuriate"] != nil && (infCharges >= infCapThreshold || (burstLive && infCharges >= 1.0)) && !hasActiveBuff("769", now: now) && !irActive {
             weave = "Infuriate"; weaveReason = infCharges >= 1.85 ? "Prevent 2-Charge Cap!" : "+50 Gauge & Chaos!"
         }
 
@@ -1805,26 +1884,26 @@ final class RotationCoachTracker {
             followLabel = irActive ? "Fell Cleave" : "Combo"; followHint = "Next GCD"
         } else if hasActiveBuff("A40", now: now) && (burstLive || !irActive || buffRemaining("A40", now: now) < 8.0) {
             nextGCD = "Primal Rend"; reason = "Spend Primal Rend!"; urgent = true
-            followLabel = "Primal Ruination"; followHint = "Lv100 Follow-up"
+            followLabel = lvl >= 100 ? "Primal Ruination" : "Combo"; followHint = lvl >= 100 ? "Lv100 Follow-up" : "Next GCD"
         } else if hasActiveBuff("769", now: now) && !irActive {
             nextGCD = "Inner Chaos"; reason = "Spend Nascent Chaos!"; urgent = true
             followLabel = "Heavy Swing"; followHint = "Combo"
         } else if irActive {
-            nextGCD = "Fell Cleave"; reason = "Inner Release Burst!"; urgent = true
-            followLabel = "Primal Wrath"; followHint = "After 3x Cleaves"
+            nextGCD = lvl >= 54 ? "Fell Cleave" : "Inner Beast"; reason = "\(irName) Burst!"; urgent = true
+            followLabel = lvl >= 96 ? "Primal Wrath" : "Combo"; followHint = lvl >= 96 ? "After 3x Cleaves" : "Next"
         } else if lastComboActionId == "1F" {
             nextGCD = "Maim"; reason = "Combo 2/3"
-            followLabel = tempestRem < 15.0 ? "Storm's Eye" : "Storm's Path"
-            followHint = tempestRem < 15.0 ? "Refresh Tempest!" : "+20 Beast Gauge"
+            followLabel = (hasTempest && tempestRem < 15.0) ? "Storm's Eye" : "Storm's Path"
+            followHint = (hasTempest && tempestRem < 15.0) ? "Refresh Tempest!" : "+20 Beast Gauge"
         } else if lastComboActionId == "25" {
-            if tempestRem < 15.0 {
+            if hasTempest && tempestRem < 15.0 {
                 nextGCD = "Storm's Eye"; reason = tempestRem <= 0 ? "Tempest Dropped!" : String(format: "Refresh Tempest (%.0fs)", tempestRem); urgent = tempestRem < 6.0
             } else {
                 nextGCD = "Storm's Path"; reason = "Combo 3/3 (+20 Gauge)"
             }
             followLabel = "Heavy Swing"; followHint = "Restart Combo"
         } else {
-            nextGCD = "Heavy Swing"; reason = tempestRem <= 0 ? "Build Surging Tempest!" : "Combo 1/3"; urgent = tempestRem <= 0
+            nextGCD = "Heavy Swing"; reason = (hasTempest && tempestRem <= 0) ? "Build Surging Tempest!" : "Combo 1/3"; urgent = (hasTempest && tempestRem <= 0)
             followLabel = "Maim"; followHint = "Combo 2/3"
         }
 
@@ -1895,7 +1974,7 @@ final class RotationCoachTracker {
     }
 
     private func computeHealerPriority(
-        now: Date, dotName: String, filler: String,
+        now: Date, dotKey: String, dotLabel: String, filler: String,
         burstProcId: String?, burstProcName: String,
         weaveOrder: [(String, String)],
         procWeave: (id: String, name: String, reason: String)? = nil
@@ -1908,14 +1987,16 @@ final class RotationCoachTracker {
                 weave = cdName; weaveReason = r; break
             }
         }
-        let dotRem = dotStates[dotName]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
-        if dotRem <= 3.5 {
-            return LivePriorityAdvice(
-                nextGCD: dotName,
-                nextGCDReason: dotRem <= 0 ? "DoT Dropped!" : String(format: "Refresh (%.1fs)", dotRem),
-                nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason,
-                followUpLabel: filler, followUpHint: "Filler"
-            )
+        if let dotState = dotStates[dotKey] {
+            let dotRem = dotState.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+            if dotRem <= 3.5 {
+                return LivePriorityAdvice(
+                    nextGCD: dotLabel,
+                    nextGCDReason: dotRem <= 0 ? "DoT Dropped!" : String(format: "Refresh (%.1fs)", dotRem),
+                    nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason,
+                    followUpLabel: filler, followUpHint: "Filler"
+                )
+            }
         }
         if let pid = burstProcId, hasActiveBuff(pid, now: now) {
             return LivePriorityAdvice(
@@ -1924,10 +2005,11 @@ final class RotationCoachTracker {
                 followUpLabel: filler, followUpHint: "Filler"
             )
         }
+        let dotRem = dotStates[dotKey]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
         return LivePriorityAdvice(
             nextGCD: filler, nextGCDReason: "Keep ABC Rolling", nextGCDUrgent: false,
             weaveAction: weave, weaveReason: weaveReason,
-            followUpLabel: dotRem > 3.5 ? "\(dotName) in \(Int(ceil(dotRem)))s" : "Watch DoT",
+            followUpLabel: dotRem > 3.5 ? "\(dotLabel) in \(Int(ceil(dotRem)))s" : "Watch DoT",
             followUpHint: "Refresh <3.5s"
         )
     }
@@ -2278,12 +2360,17 @@ final class RotationCoachTracker {
 
     private func computeSGEPriority(now: Date, burstLive: Bool, nextBurstIn: Double?) -> LivePriorityAdvice {
         syncSgePhlegmaCharges(now: now)
-        let dotRem = dotStates["Eukrasian Dosis III"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        let lvl = primaryPlayerLevel
+        let dosisName = lvl >= 82 ? "Dosis III" : (lvl >= 72 ? "Dosis II" : "Dosis")
+        let eukDotName = lvl >= 82 ? "Euk. Dosis III" : (lvl >= 72 ? "Euk. Dosis II" : "Euk. Dosis")
+        let phlegmaName = lvl >= 82 ? "Phlegma III" : (lvl >= 72 ? "Phlegma II" : "Phlegma")
+        let hasDoT = dotStates["Eukrasian Dosis"] != nil
+        let dotRem = dotStates["Eukrasian Dosis"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
         let psycheCD = cdRemaining("Psyche", now: now)
         let rhizoCD = cdRemaining("Rhizomata", now: now)
         let eukrasiaUp = hasActiveBuff("A2E", now: now)
 
-        // 1. Weave priority
+        // 1. Weave priority (strictly gated by synced level!)
         var weave: String? = nil
         var weaveReason = ""
         if psycheCD <= 0.5 {
@@ -2294,37 +2381,37 @@ final class RotationCoachTracker {
             weaveReason = "Free Addersgall!"
         }
 
-        // 2. GCD priority
+        // 2. GCD priority (level-synced names!)
         let nextGCD: String
         let reason: String
         var urgent = false
-        var followLabel = "Dosis III"
+        var followLabel = dosisName
         var followHint = "Keep ABC Rolling"
 
-        if eukrasiaUp {
-            nextGCD = "Euk. Dosis III"
+        if hasDoT && eukrasiaUp {
+            nextGCD = eukDotName
             reason = "Apply DoT Now!"
             urgent = true
-        } else if dotRem <= 3.5 {
-            nextGCD = "Eukrasia → DoT"
+        } else if hasDoT && dotRem <= 3.5 {
+            nextGCD = "Eukrasia → \(eukDotName)"
             reason = dotRem <= 0 ? "DoT Dropped!" : String(format: "DoT %.1fs left!", dotRem)
             urgent = true
-        } else if sgePhlegmaCharges >= 1.0 && (burstLive || sgePhlegmaCharges >= 1.85) {
-            nextGCD = "Phlegma III"
+        } else if lvl >= 26 && sgePhlegmaCharges >= 1.0 && (burstLive || sgePhlegmaCharges >= 1.85) {
+            nextGCD = phlegmaName
             reason = burstLive ? "Spend in 2m Burst!" : "Prevent 2-Charge Cap!"
             urgent = true
-            followLabel = sgePhlegmaCharges >= 2.0 ? "Phlegma III" : "Dosis III"
+            followLabel = sgePhlegmaCharges >= 2.0 ? phlegmaName : dosisName
             followHint = sgePhlegmaCharges >= 2.0 ? "2nd Charge" : "Filler"
         } else {
-            nextGCD = "Dosis III"
-            reason = String(format: "Filler · Phlegma %.1f chg", sgePhlegmaCharges)
-            if dotRem > 3.5 && dotRem <= 12.0 {
+            nextGCD = dosisName
+            reason = lvl >= 26 ? String(format: "Filler · %@ %.1f chg", phlegmaName, sgePhlegmaCharges) : "Filler · Keep ABC Rolling"
+            if hasDoT && dotRem > 3.5 && dotRem <= 12.0 {
                 followLabel = "DoT in \(Int(ceil(dotRem)))s"
                 followHint = "Refresh <3.5s"
-            } else if let nb = nextBurstIn, nb > 0 && nb <= 20.0 {
+            } else if let nb = nextBurstIn, nb > 0 && nb <= 20.0 && lvl >= 26 {
                 followLabel = "2m in \(Int(ceil(nb)))s"
-                followHint = "Pool 2x Phlegma"
-            } else if psycheCD > 0 && psycheCD <= 15.0 {
+                followHint = "Pool 2x \(phlegmaName)"
+            } else if psycheCD < 900.0 && psycheCD > 0 && psycheCD <= 15.0 {
                 followLabel = "Psyche in \(Int(ceil(psycheCD)))s"
                 followHint = "60s oGCD"
             }
@@ -2431,12 +2518,12 @@ final class RotationCoachTracker {
         var weave: String? = nil
         var weaveReason = ""
         for (name, st) in cdStates.sorted(by: { $0.value.spec.cooldown > $1.value.spec.cooldown }) where !st.spec.isGCD {
-            let ready = st.spec.maxCharges > 1
-                ? cdCharges(name, now: now) >= Double(st.spec.maxCharges) - 0.15
+            let ready = st.activeMaxCharges > 1
+                ? cdCharges(name, now: now) >= Double(st.activeMaxCharges) - 0.15
                 : (st.readyAt.map { now >= $0 } ?? false)
             if ready {
                 weave = st.spec.name
-                weaveReason = st.spec.maxCharges > 1 ? "Prevent Charge Cap!" : (st.spec.isBurstCD ? "Burst oGCD Ready!" : "Offensive CD Ready")
+                weaveReason = st.activeMaxCharges > 1 ? "Prevent Charge Cap!" : (st.spec.isBurstCD ? "Burst oGCD Ready!" : "Offensive CD Ready")
                 break
             }
         }
@@ -2482,6 +2569,32 @@ final class RotationCoachTracker {
     private func emitSnapshot(now: Date = Date()) {
         guard enabled else { return }
         onSnapshotUpdated?(currentSnapshot(now: now))
+    }
+
+    /// Fallback level-cap inference when the player casts a strictly lower-tier synced action (e.g. if app launched mid-dungeon).
+    private static let syncedActionMaxLevel: [String: Int] = [
+        // SGE: Dosis (<72), Dosis II (<82), Phlegma (<72), Phlegma II (<82), Eukrasian Dosis (<72), Eukrasian Dosis II (<82)
+        "5EDB": 71, "5EF2": 81, "5EE1": 71, "5EF3": 81, "5EE5": 71, "5EF4": 81,
+        // WAR: Berserk (<70)
+        "26": 69,
+        // PLD: Spirits Within (<86), Requiescat (<96)
+        "1D": 85, "1CD7": 95,
+        // GNB: Danger Zone (<80)
+        "3F10": 79,
+        // DRG: Jump (<74)
+        "5C": 73,
+        // NIN: Mug (<66)
+        "8C8": 65,
+        // WHM: Aero (<46), Aero II (<72)
+        "79": 45, "84": 71,
+        // AST: Combust (<46), Combust II (<72)
+        "E0F": 45, "1D0A": 71,
+    ]
+
+    private func inferSyncedLevelFromAction(_ aid: String) {
+        if let maxLvl = Self.syncedActionMaxLevel[aid], primaryPlayerLevel > maxLvl {
+            updatePrimaryPlayerLevel(maxLvl)
+        }
     }
 
     private func isPrimaryPlayer(id: String, name: String) -> Bool {
