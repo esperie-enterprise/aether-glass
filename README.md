@@ -27,10 +27,10 @@ Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** aro
 
 - **Zero-CEF, Zero-Electron, Zero-WebView Native Rendering** — Renders glassmorphic Raidboss callout banners, 30–60 fps timeline countdown bars, and a full **24-player** party/alliance job-colored DPS Meter directly via **macOS CoreAnimation/Metal** (`AetherGlass.app`) or **Windows Win32 Per-Pixel-Alpha DIB (`UpdateLayeredWindow`)** (`AetherGlass.exe`).
 - **Zero-Regex `O(1)` Rust WebSocket Pre-Filter** — Drops **85% – 94.7%** of player combat noise (auto-attacks, DoT ticks, actor movement, HP spam, player buffs, player chat) using pure byte-slice field indexing before triggers ever run—while preserving **100.0%** of boss casts, mechanics, and low-HP math triggers.
-- **427 Compiled FFXIV Zones (ARR → Dawntrail 7.5)** — Compiles cactbot triggers, `timelineTriggers`, and timelines into a lazy-loaded **v2 per-zone Split IR** (`index.json` is just **43 KB** on boot). Static triggers (`3,420`) run natively in Rust/Swift in microseconds; stateful mechanics (`9,633`, verified with **0 errors** in a full dynamic dry-run) execute in an `O(1)`-guarded embedded JS sandbox (**Apple `JavaScriptCore`** on macOS, pure-Rust **`boa_engine`** on Windows) with live `data.me`, `data.job`, `data.role`, `data.party`, `getCombatants` tracking, true two-phase `delaySeconds`, and `PhantomJobUtils`.
+- **429 Compiled FFXIV Zones (ARR → Dawntrail 7.5)** — Compiles cactbot triggers, `timelineTriggers`, and timelines into a lazy-loaded **v2 per-zone Split IR** (`index.json` is just **56 KB** on boot). Static triggers (`3,426`) run natively in Rust/Swift in microseconds; stateful mechanics (`9,791`, verified with **0 errors** in a full dynamic dry-run) execute in an `O(1)`-guarded embedded JS sandbox (**Apple `JavaScriptCore`** on macOS, pure-Rust **`boa_engine`** on Windows) with live `data.me`, `data.job`, `data.role`, `data.party`, `getCombatants` tracking, true two-phase `delaySeconds`, and `PhantomJobUtils`.
 - **0.0% Idle CPU & Native Low-Latency Audio** — Idle-sleep HUD timers pause completely out of combat. Callouts speak through native **macOS `AVSpeechSynthesizer`** or **Windows SAPI 5 COM**, backed by synthesized in-memory PCM chimes (`Alarm` / `Alert` / `Info`).
 - **Native Combat Suite (`v1.0.0`, Zero Game Hooks)** — Built directly into the macOS host with zero browser overhead:
-  - **Boss Castbar + Mechanic Badges:** 30 Hz native castbar inside the Raidboss HUD with pulsing `INTERRUPT!`, `TANKBUSTER`, `RAIDWIDE`, `GAZE`, `DONUT / IN`, `GET OUT`, `CLEAVE`, and `KNOCKBACK` badges derived from the compiled 427-zone IR.
+  - **Boss Castbar + Mechanic Badges:** 30 Hz native castbar inside the Raidboss HUD with pulsing `INTERRUPT!`, `TANKBUSTER`, `RAIDWIDE`, `GAZE`, `DONUT / IN`, `GET OUT`, `CLEAVE`, and `KNOCKBACK` badges derived from the compiled 429-zone IR.
   - **Party Mitigation & 2-Min Raid Buff Sync HUD:** Live floating glassmorphic panel (`⌃⌥⌘L` lockable, `0.0%` idle CPU) tracking all 34 Dawntrail 7.x 2-minute raid buffs (`Starry Muse`, `Dokumori`, `Technical Finish`, `Battle Litany`, etc.) and party mitigations (`Reprisal`, `Feint`, `Addle`, `Kerachole`, `Sun Sign`, `Temperance`, etc.).
   - **Death Recap ("What-If Mitigation") & Oopsy Lite:** Official ACT packed-hex damage decoder with a 15-second incoming hit ring buffer, active vs. missing mitigation audit, concrete *"What-If: Reprisal (10%) would have saved by +X HP"* verdicts, and per-player Vuln Up / Damage Down / Death / Interrupt counters.
   - **Role/Stance Watchdog + Esuna & Rez Triage:** Pull-start reminder for missing Tank Stance / Kardia / Closed Position, dead-player Rez queue with live `Healer → Target` Raise cast tracking (preventing double-raises), and `CanDispel=true` Esuna debuff alerts with optional Healer/BRD TTS.
@@ -55,7 +55,7 @@ Every major FFXIV overlay stack today wraps **Chromium (CEF)** or **WebKit** aro
 <br/>
 
 ### Live macOS Control Panel
-*Native Apple Silicon control panel: Rust `aether-proxy` connected, `Native Only (Zero WebKit)` active across 427 zones, live drop telemetry, 24-man Native DPS toggles, Combat Suite & Rotation Coach controls (`Boss Castbar`, `Raid Suite`, `Stance Watchdog`, `Death & Oopsy`, `Opener Drill`, `Report Card`), TTS voice picker, audio chimes, and one-click `Replay Test Fight` & `Rebuild IR`.*
+*Native Apple Silicon control panel: Rust `aether-proxy` connected, `Native Only (Zero WebKit)` active across 429 zones, live drop telemetry, 24-man Native DPS toggles, Combat Suite & Rotation Coach controls (`Boss Castbar`, `Raid Suite`, `Stance Watchdog`, `Death & Oopsy`, `Opener Drill`, `Report Card`), TTS voice picker, audio chimes, and one-click `Replay Test Fight` & `Rebuild IR`.*
 
 <div align="center">
   <img src="docs/screenshots/control-panel.png" alt="AetherGlass macOS Control Panel Live Screenshot" width="520" />
@@ -130,7 +130,7 @@ flowchart LR
 
     subgraph PROXY["O(1) Rust Proxy & Trigger Core (127.0.0.1:10502)"]
         FILT["Zero-Regex O(1) Filter\n85–94.7% Noise Dropped\n+0.6% Dynamic track_self"]
-        ENG["427-Zone Split IR Engine\nNative + O(1)-Guarded JS\nParty/Job/Combatants + Timelines"]
+        ENG["429-Zone Split IR Engine\nNative + O(1)-Guarded JS\nParty/Job/Combatants + Timelines"]
         DPS["CombatData DPS Parser\n24-Man Job-Colored Stats"]
     end
 
@@ -150,8 +150,8 @@ flowchart LR
 ```
 
 ### Key Architectural Highlights
-- **v2 Per-Zone Split IR (`427` Zones, ARR → Dawntrail 7.5):** Compiled once from cactbot via [`scripts/compile_cactbot_ir.py`](scripts/compile_cactbot_ir.py) with multi-zone array `zoneId: [...]`, `mergeWithUpstream: true`, and `timelineTriggers` support. On boot, AetherGlass reads only `ir/index.json` (**43 KB**); individual zone files (`ir/zones/<zoneId>.json`) are lazy-loaded in `< 2 ms` only when you zone into a duty.
-- **Full Game-Wide Coverage (`403/427` Zones 100% Native + Embedded JS):** Static triggers (`3,420`) run with zero JS overhead; stateful mechanics (`9,633`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) alongside `143` pre-cast `timelineTriggers`—spanning **13,196 total triggers** and **49,587 timeline entries** with live `getCombatants` tracking, true two-phase `delaySeconds`, and **0 errors** across a full dynamic dry-run of all `9,633` JS triggers.
+- **v2 Per-Zone Split IR (`429` Zones, ARR → Dawntrail 7.5):** Compiled once from cactbot via [`scripts/compile_cactbot_ir.py`](scripts/compile_cactbot_ir.py) with multi-zone array `zoneId: [...]`, `mergeWithUpstream: true`, and `timelineTriggers` support. On boot, AetherGlass reads only `ir/index.json` (**56 KB**); individual zone files (`ir/zones/<zoneId>.json`) are lazy-loaded in `< 2 ms` only when you zone into a duty.
+- **Full Game-Wide Coverage (`405/429` Zones 100% Native + Embedded JS):** Static triggers (`3,426`) run with zero JS overhead; stateful mechanics (`9,791`) execute inside an `O(1)`-guarded embedded JS runtime (`JavaScriptCore` on macOS, `boa_engine` on Windows) alongside `143` pre-cast `timelineTriggers`—spanning **13,360 total triggers** and **49,587 timeline entries** with live `getCombatants` tracking, true two-phase `delaySeconds`, and **0 errors** across a full dynamic dry-run of all `9,791` JS triggers.
 - **100% Backward-Compatible Proxy Endpoints:** Even if you run a custom third-party overlay alongside AetherGlass, the local proxy exposes `/ws` (filtered), `/ws/raw` (unfiltered), `/MiniParse` (Kagerou), `/hud` (native HUD events), `/stats` (live telemetry), `/config` (dynamic `track_self` local-player rotation toggle), and `/cactbot/*` (optional offline static hosting).
 
 ---
@@ -173,7 +173,7 @@ curl -fsSL https://raw.githubusercontent.com/esperie-enterprise/aether-glass/mai
 
 ### Option C: Direct `.dmg` Download
 1. Download **`AetherGlass-macOS-arm64.dmg`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
-2. Open the `.dmg` and drag **AetherGlass** into **Applications**. *(Includes bundled arm64 Rust `aether-proxy` + 427 pre-compiled FFXIV zones + strategy-augmented triggers across ARR → Dawntrail 7.5.)*
+2. Open the `.dmg` and drag **AetherGlass** into **Applications**. *(Includes bundled arm64 Rust `aether-proxy` + 429 pre-compiled FFXIV zones + strategy-augmented triggers across ARR → Dawntrail 7.5.)*
 3. On first launch, if macOS Gatekeeper prompts for an unsigned open-source app, right-click **AetherGlass.app → Open** (or run `xattr -dr com.apple.quarantine /Applications/AetherGlass.app`).
 
 ### Option D: Build From Source
@@ -191,7 +191,7 @@ make dmg
 
 ### Bundled Strategy-Augmented Triggers (`cactbot-user/raidboss/`)
 AetherGlass ships with **315 custom `.js` trigger packs and 73 `.txt` timelines** inside [`cactbot-user/raidboss/`](cactbot-user/raidboss/) covering the entire game from **ARR → Dawntrail 7.5** with clear, actionable mechanic coaching:
-- **Dungeons, Trials, Extremes, Unreals, Alliance & Chaotic Raids, Normal/Savage Raids, Variant/Criterion, DRS & all 7 Ultimates** (including *The Unmaking / Extreme*, *The Clyteum*, *The Merchant's Tale Advanced*, *Windurst: The Third Walk*, *San d'Oria: The Second Walk*, *Arcadion M1–M12*, *Hell on Rails*, *Mistwake*, *Arkveld / Extreme*, *Necron*, *Zelenia*, and *Ridorana Lighthouse* Math).
+- **Dungeons, Trials, Extremes, Unreals, Alliance & Chaotic Raids, Normal/Savage Raids, Variant/Criterion, DRS & all 7 Ultimates** (including *The Unmaking / Extreme*, *The Clyteum*, *The Merchant's Tale (Normal, Advanced & Another Criterion)*, *Windurst: The Third Walk*, *San d'Oria: The Second Walk*, *Arcadion M1–M12*, *Hell on Rails*, *Mistwake*, *Arkveld / Extreme*, *Necron*, *Zelenia*, and *Ridorana Lighthouse* Math).
 - **Field Operations:** Eureka, Bozja / Zadnor, and **Occult Crescent** (*South Horn*, *North Horn*, and *Forked Tower: Blood & Magic* with full `PhantomJobUtils` parity).
 - **All 10 Treasure Dungeons:** From HW *The Aquapolis* through Dawntrail 7.3 **Vault Oneiron** *(verified against real logs)* and *Cenote Ja Ja Gural*.
 - **All 4 Deep Dungeons (All 50 Floorsets + Final Verse / Quantum):** Boss **and lethal mob** callouts (LoS one-shots, interrupts/stuns, rear cleaves, gazes, draw-ins, reflect buffs) across **Palace of the Dead (1–200)**, **Heaven-on-High (1–100)**, **Eureka Orthos (1–100)**, and **Pilgrim's Traverse (1–100)**.
@@ -231,7 +231,7 @@ irm https://raw.githubusercontent.com/esperie-enterprise/aether-glass/main/scrip
 
 ### Option D: Direct Portable Download (`.zip`)
 1. Download **`AetherGlass-Windows-x64.zip`** from [**GitHub Releases**](https://github.com/esperie-enterprise/aether-glass/releases/latest).
-2. Extract to any folder (e.g., `C:\AetherGlass\`) keeping `AetherGlass.exe` and the `ir\` folder together. *(Already includes all 427 compiled zones + bundled `cactbot-user/` triggers.)*
+2. Extract to any folder (e.g., `C:\AetherGlass\`) keeping `AetherGlass.exe` and the `ir\` folder together. *(Already includes all 429 compiled zones + bundled `cactbot-user/` triggers.)*
 
 ### Option E: Build From Source on Windows
 Requires [Rust (`rustup`)](https://rustup.rs/) with the default `x86_64-pc-windows-msvc` toolchain:
@@ -324,7 +324,7 @@ Every architecture decision, wire protocol invariant, filter rule, and platform 
 
 | Spec | Scope | Status |
 | :--- | :--- | :--- |
-| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.3.0`) | Active |
+| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.3.1`) | Active |
 | [01-architecture.md](specs/01-architecture.md) | Topology, process supervision, memory/latency budgets | Implemented |
 | [02-wire-protocol-and-filter.md](specs/02-wire-protocol-and-filter.md) | OverlayPlugin WS protocol, `O(1)` filter rules, real-log benchmarks | Implemented |
 | [03-macos-overlay-host.md](specs/03-macos-overlay-host.md) | macOS AppKit host, Control Panel, `AVSpeech` TTS, `⌃⌥⌘L` hotkey | Implemented |
