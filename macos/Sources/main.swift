@@ -328,7 +328,10 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
 
         openerJobPopup.controlSize = .small
         openerJobPopup.font = NSFont.systemFont(ofSize: 11)
-        openerJobPopup.addItems(withTitles: ["Drill: Auto", "Drill: SGE", "Drill: PLD", "Drill: PCT", "Drill: Off"])
+        var drillItems = ["Drill: Auto"]
+        drillItems.append(contentsOf: RotationJobDatabase.allJobsOrdered.map { "Drill: \($0)" })
+        drillItems.append("Drill: Off")
+        openerJobPopup.addItems(withTitles: drillItems)
         openerJobPopup.target = self
         openerJobPopup.action = #selector(handleOpenerJobChange)
         openerJobPopup.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -673,21 +676,20 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     @objc private func handleOpenPullRecap() { onOpenPullRecap?() }
     @objc private func handleRotationCoachToggle() { onToggleRotationCoach?(rotationCoachCheck.state == .on) }
     @objc private func handleOpenerJobChange() {
-        switch openerJobPopup.indexOfSelectedItem {
-        case 1: onStartOpenerDrill?("SGE")
-        case 2: onStartOpenerDrill?("PLD")
-        case 3: onStartOpenerDrill?("PCT")
-        case 4: onStopOpenerDrill?()
-        default: onStartOpenerDrill?(nil)
-        }
+        applySelectedOpenerDrill()
     }
     @objc private func handleStartOpenerDrill() {
-        switch openerJobPopup.indexOfSelectedItem {
-        case 1: onStartOpenerDrill?("SGE")
-        case 2: onStartOpenerDrill?("PLD")
-        case 3: onStartOpenerDrill?("PCT")
-        case 4: onStopOpenerDrill?()
-        default: onStartOpenerDrill?(nil)
+        applySelectedOpenerDrill()
+    }
+    private func applySelectedOpenerDrill() {
+        let idx = openerJobPopup.indexOfSelectedItem
+        let jobs = RotationJobDatabase.allJobsOrdered
+        if idx == 0 {
+            onStartOpenerDrill?(nil)
+        } else if idx >= 1 && idx <= jobs.count {
+            onStartOpenerDrill?(jobs[idx - 1])
+        } else {
+            onStopOpenerDrill?()
         }
     }
     @objc private func handleOpenRotationReport() { onOpenRotationReport?() }

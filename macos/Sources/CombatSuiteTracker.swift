@@ -151,6 +151,8 @@ final class CombatSuiteTracker {
     private var primaryPlayerJob: String = "ADV"
     private var primaryPlayerRole: String = "dps"
     private var inCombat: Bool = false
+    private var isOpenMobZone: Bool = false
+    private var engagedEnemyIds: Set<String> = []
 
     // MARK: State
     private(set) var activeBossCast: ActiveBossCast?
@@ -304,8 +306,13 @@ final class CombatSuiteTracker {
         if !role.isEmpty { primaryPlayerRole = role }
     }
 
+    func updateZone(isOpenMobZone: Bool) {
+        self.isOpenMobZone = isOpenMobZone
+    }
+
     func resetForZoneChange() {
         activeBossCast = nil
+        engagedEnemyIds.removeAll()
         activeCooldowns.removeAll()
         recentSkillDedup.removeAll()
         activeEnemyDebuffs.removeAll()
@@ -322,6 +329,7 @@ final class CombatSuiteTracker {
 
     func resetForWipe() {
         activeBossCast = nil
+        engagedEnemyIds.removeAll()
         activeCooldowns.removeAll()
         activeEnemyDebuffs.removeAll()
         activePartyMitBuffs.removeAll()
@@ -355,6 +363,7 @@ final class CombatSuiteTracker {
                 checkStanceWatchdog()
             } else if !nowInCombat && inCombat {
                 inCombat = false
+                engagedEnemyIds.removeAll()
                 activeBossCast = nil
                 onBossCastChanged?(nil)
             }
@@ -366,10 +375,14 @@ final class CombatSuiteTracker {
             let srcName = fields[3]
             let aid = fields[4].uppercased()
             let abilityName = fields[5]
+            let tgtId = fields[6]
             let targetName = fields[7]
             let castTime = Double(fields[8]) ?? 0.0
 
             if isPlayerId(srcId) {
+                if tgtId.count == 8 && tgtId.hasPrefix("40") {
+                    engagedEnemyIds.insert(tgtId)
+                }
                 // Live Raise cast tracking!
                 if Self.raiseAbilityIds.contains(aid), !targetName.isEmpty {
                     let raise = ActiveRaiseEntry(
@@ -382,6 +395,12 @@ final class CombatSuiteTracker {
                     emitRaidSuiteSnapshot(now: now)
                 }
             } else if bossCastbarEnabled, castTime >= 1.5, !abilityName.isEmpty, !abilityName.hasPrefix("unknown_") {
+                if isPlayerId(tgtId) {
+                    engagedEnemyIds.insert(srcId)
+                } else if !inCombat || (isOpenMobZone && !engagedEnemyIds.contains(srcId)) {
+                    // Suppress ambient/roaming unengaged mob casts (e.g. Deep Dungeon Smoldering Scales)
+                    return
+                }
                 // Boss / NPC castbar!
                 let (badge, isInt) = classifyBossCast(abilityId: aid, abilityName: abilityName)
                 let cast = ActiveBossCast(
@@ -421,8 +440,14 @@ final class CombatSuiteTracker {
             let tgtName = fields[7]
 
             if isPlayerId(srcId) {
+                if tgtId.count == 8 && tgtId.hasPrefix("40") {
+                    engagedEnemyIds.insert(tgtId)
+                }
                 handlePlayerAbility(srcId: srcId, srcName: srcName, aid: aid, tgtId: tgtId, tgtName: tgtName, now: now)
             } else {
+                if isPlayerId(tgtId) {
+                    engagedEnemyIds.insert(srcId)
+                }
                 // Clear matching boss castbar on completion
                 if activeBossCast?.sourceId == srcId && activeBossCast?.abilityId == aid {
                     activeBossCast = nil
@@ -443,6 +468,7 @@ final class CombatSuiteTracker {
                 activeBossCast = nil
                 onBossCastChanged?(nil)
             }
+            engagedEnemyIds.remove(tgtId)
             if isPlayerId(tgtId) {
                 handlePlayerDeath(targetId: tgtId, targetName: tgtName, now: now)
             }

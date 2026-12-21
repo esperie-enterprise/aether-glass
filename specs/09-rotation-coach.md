@@ -16,7 +16,7 @@ AetherGlass Rotation Coach is a **100% read-only educational training suite** po
 
 Because raw job-gauge memory values (e.g., Kenki `0–100`, PCT Palette, RNG DNC steps) are not directly emitted by ACT logs, the Rotation Coach focuses on the three highest-impact, 100%-accurate training modes:
 
-1. **Guided Opener & Striking Dummy Drill ("Guitar Hero" Mode):** Deterministic prepull → opener step-by-step trainer with GCD vs. oGCD weave slots, live green/amber coaching feedback, smart recovery on skipped weaves, neutral utility/mitigation pass-through, and an **`S / A / B / C`** drill grade. Ships first-class Dawntrail 7.x Balance openers for **Sage (`SGE`)**, **Paladin (`PLD`)**, and **Pictomancer (`PCT`)**.
+1. **Guided Opener & Striking Dummy Drill ("Guitar Hero" Mode):** Deterministic prepull → opener step-by-step trainer with GCD vs. oGCD weave slots, live green/amber coaching feedback, smart recovery on skipped weaves, neutral utility/mitigation pass-through, and an **`S / A / B / C`** drill grade. Ships authentic Dawntrail 7.x Balance openers for **all 21 combat jobs** (`WAR`, `PLD`, `DRK`, `GNB`, `SGE`, `WHM`, `SCH`, `AST`, `MNK`, `DRG`, `NIN`, `SAM`, `RPR`, `VPR`, `BRD`, `MCH`, `DNC`, `PCT`, `BLM`, `SMN`, `RDM`) in `macos/Sources/RotationJobDatabase.swift`.
 2. **Live Fundamentals Coach (All 21 Combat Jobs):**
    - **ABC ("Always Be Casting") Gauge:** Live rolling GCD Uptime % + dead-time and weave-clip detection.
    - **DoT & Self-Buff Expiry Alerts:** Pulses at `< 3.5s` remaining (`Eukrasian Dosis III`, `Dia`, `Biolysis`, `Combust III`, `Higanbana`, `High Thunder`, `Sonic Break`, `Caustic Bite`, `Stormbite`, `Chaotic Spring`, `Death's Design`, `Surging Tempest`, `Disciplined Fist`, `Noxious Gnash`).
@@ -26,12 +26,15 @@ Because raw job-gauge memory values (e.g., Kenki `0–100`, PCT Palette, RNG DNC
 3. **Instant Local "XIVAnalysis Lite" Post-Pull Report Card:**
    - Integrated as a second native tab inside `PullRecapWindowController` (**`Death & Oopsy`** | **`Rotation Coach`**).
    - Automatically snapshots every pull / striking dummy session with Overall Grade (`S / A / B / C / D`), GCD Uptime %, oGCD Weave Clips, Cooldown Efficiency & Drift table, DoT/Buff Uptime %, 2-Min Burst Alignment %, Combo/Proc Waste, Opener Drill summary, and **Top 3 Concrete Fixes** ranked by DPS impact.
-4. **Continuous Mid-Fight Live Priority Advisor (`v1.2.0`):**
-   - Seamlessly takes over after an Opener Drill finishes (or whenever fighting without a drill) with a 2-slot native priority bar (**`▶ NEXT GCD`** + **`⚡ WEAVE NOW` / `THEN`**) for the entire fight:
-     - **PLD:** Real-time melee 1-2-3 combo, 60s `Fight or Flight` + `Imperator` → 4-step `Confiteor / Blades` chain → `Blade of Honor` weave + `Goring Blade` + `Sepulchre / Supplication / Atonement / Divine Might` priority.
-     - **SGE:** Real-time `Eukrasia` (`A2E`) → `Eukrasian Dosis III` (`A38`) refresh, continuous 2-charge `Phlegma III` overcap/2m-burst tracker, `Psyche` & `Rhizomata` weave alerts, and `Dosis III` filler with next-event lookahead.
-     - **PCT:** Direct status sync from `Aetherhues` (`E5B`) / `Aetherhues II` (`E5C`) / `Subtractive Palette` (`E5A`) / `Starstruck` (`E61`) / `Rainbow Bright` (`E5F`) / `Hammer Time` (`E60`) / `Monochrome Tones` (`E6B`) + 3-canvas tracker reminding you to paint `Starry Sky` / `Hammer` / `Creature` Motifs before each Muse comes ready.
-     - **Other 18 Jobs:** Universal priority fallback highlighting ready offensive oGCDs, expiring DoTs/buffs, and ready core GCD cooldowns.
+4. **Continuous Mid-Fight Live Priority Advisor (`v1.2.0` – `v1.3.0`):**
+   - Seamlessly takes over after an Opener Drill finishes (or whenever fighting without a drill) with a 2-slot native priority bar (**`▶ NEXT GCD`** + **`⚡ WEAVE NOW` / `THEN`**) for the entire fight across **all 21 combat jobs**:
+     - **Tanks (`WAR`, `PLD`, `DRK`, `GNB`):** Full deterministic burst & combo tracking (`WAR` Surging Tempest + Inner Release + Primal Rend/Ruination/Wrath + Infuriate/Inner Chaos; `PLD` FoF/Imperator Blades + Sword Oath/Divine Might; `DRK` Delirium 1-2-3 + Disesteem + Living Shadow; `GNB` Gnashing Fang + Continuation + Lion Heart + No Mercy).
+     - **Healers (`SGE`, `WHM`, `SCH`, `AST`):** DoT `<3.5s` refresh, 2-charge `Phlegma III`, `Glare IV`, `Baneful Impaction`, `Oracle`, and 40s/60s/120s weaves.
+     - **Melee (`MNK`, `DRG`, `NIN`, `SAM`, `RPR`, `VPR`):** Full burst/proc/combo tracking (Replies/PB, DRG 5-hit + Life of Dragon, NIN Kassatsu/Raiju/Tenri Jindo, SAM Tendo/Ogi/Higanbana, RPR Death's Design/Executioner/Perfectio, VPR Reawaken 4-Gen + Ouroboros + Legacies).
+     - **Phys Ranged (`BRD`, `MCH`, `DNC`) & Casters (`PCT`, `BLM`, `SMN`, `RDM`):** BRD dual-DoT Iron Jaws + Song/Procs; MCH Heat/Full Metal Field/Excavator; DNC Dance/Proc priority; PCT Aetherhues/Subtractive/Hammer/3-Canvas; BLM High Thunder/Firestarter/Ley Lines; SMN Demi/Gem cycle; RDM Dualcast + Enchanted Melee → Resolution + Prefulgence/Grand Impact.
+5. **Deep Dungeon & Field Ops Unengaged-Mob Alert Guard (`v1.3.0`):**
+   - `NativeEngine` and `CombatSuiteTracker` track per-enemy combat engagement (`engagedEnemyIds`, updated from `20`/`21`/`22`/`26`/`35`, cleared on `04`/`25`/`33`/`260=0`/`01`).
+   - In Deep Dungeons (PotD, HoH, EO, Pilgrim's Traverse) and Field Operations (Eureka, Bozja/Zadnor, Occult Crescent), self-targeted / ambient mob casts from enemies neither you nor your party are fighting (e.g. roaming **Smoldering Scales**) are suppressed from Raidboss alerts, TTS, and the Boss Castbar. Raid/Trial/Dungeon boss clones remain unaffected.
 
 ---
 

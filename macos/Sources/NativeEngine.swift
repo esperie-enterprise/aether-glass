@@ -213,6 +213,9 @@ final class NativeEngine {
     private(set) var activeZoneId: Int?
     private(set) var activeZoneName: String = ""
     private(set) var activeZoneMode: String = "fallback"
+    private var inCombat: Bool = false
+    private var isOpenMobZone: Bool = false
+    private var engagedEnemyIds: Set<String> = []
     private(set) var primaryPlayerJob: String = "ADV"
     private(set) var primaryPlayerRole: String = "dps"
     private var primaryPlayerId: String?
@@ -740,6 +743,8 @@ final class NativeEngine {
         activeZone = nil
         jscRunner.reset()
         resetFight()
+        engagedEnemyIds.removeAll()
+        inCombat = false
         combatSuite.resetForZoneChange()
         rotationCoach.resetForZoneChange()
 
@@ -751,6 +756,8 @@ final class NativeEngine {
             activeZoneName = fallbackName
             activeZoneMode = "fallback"
         }
+        isOpenMobZone = Self.detectOpenMobZone(zoneId: zoneId, zoneName: activeZoneName)
+        combatSuite.updateZone(isOpenMobZone: isOpenMobZone)
         rotationCoach.updateZoneName(activeZoneName)
         onEvent?(.clear)
         onEvent?(.zone(zoneId: zoneId, zoneName: activeZoneName, mode: activeZoneMode))
@@ -821,6 +828,8 @@ final class NativeEngine {
         if code == "33", fields.count > 3 {
             let cmd = fields[3]
             if cmd == "4000000F" || cmd == "40000010" || cmd == "40000005" || cmd == "40000003" {
+                engagedEnemyIds.removeAll()
+                inCombat = false
                 resetFight()
                 onEvent?(.clear)
                 return
@@ -828,13 +837,19 @@ final class NativeEngine {
         }
         if code == "260", fields.count > 2 {
             if fields[2] == "0" {
+                engagedEnemyIds.removeAll()
+                inCombat = false
                 resetFight()
                 onEvent?(.clear)
                 return
             } else if fields[2] == "1" {
+                inCombat = true
                 jscRunner.updateInCombat(true)
             }
         }
+
+        // Track per-enemy combat engagement so unengaged roaming mobs (e.g. Deep Dungeon Smoldering Scales) never fire alerts
+        updateEnemyEngagement(code: code, fields: fields)
 
         flushPendingJSTriggers(nowSecs: nowSecs)
 
@@ -842,6 +857,11 @@ final class NativeEngine {
         updateCombatantTable(code: code, fields: fields)
 
         guard let zone = activeZone else { return }
+
+        // In Deep Dungeons & Field Operations, suppress self-targeted / ambient mob casts from enemies we are NOT fighting!
+        if isOpenMobZone && shouldSuppressUnengagedMobLine(code: code, fields: fields) {
+            return
+        }
 
         let bucketKey = (code == "22") ? "21" : code
 
@@ -1159,5 +1179,92 @@ final class NativeEngine {
             }
         }
         return bars
+    }
+
+    // MARK: - Deep Dungeon / Field Ops Unengaged Mob Alert Guard
+
+    private static func isPlayerActorId(_ id: String) -> Bool {
+        id.count == 8 && id.hasPrefix("10")
+    }
+
+    private static func isNpcActorId(_ id: String) -> Bool {
+        id.count == 8 && id.hasPrefix("40")
+    }
+
+    static func detectOpenMobZone(zoneId: Int, zoneName: String) -> Bool {
+        let ddRanges = [(561...570), (593...602), (770...775), (782...785), (1099...1108), (1281...1290)]
+        if ddRanges.contains(where: { $0.contains(zoneId) }) { return true }
+        let fieldOps: Set<Int> = [732, 763, 795, 827, 920, 975, 1252, 1278]
+        if fieldOps.contains(zoneId) { return true }
+        let low = zoneName.lowercased()
+        return low.contains("palace of the dead")
+            || low.contains("heaven-on-high")
+            || low.contains("eureka orthos")
+            || low.contains("pilgrim's traverse")
+            || low.contains("eureka ")
+            || low.contains("bozjan")
+            || low.contains("zadnor")
+            || low.contains("occult crescent")
+            || low.contains("south horn")
+            || low.contains("north horn")
+    }
+
+    private func updateEnemyEngagement(code: String, fields: [String]) {
+        switch code {
+        case "20", "21", "22":
+            guard fields.count > 6 else { return }
+            let src = fields[2]
+            let tgt = fields[6]
+            if Self.isPlayerActorId(src) && Self.isNpcActorId(tgt) {
+                engagedEnemyIds.insert(tgt)
+            } else if Self.isNpcActorId(src) && Self.isPlayerActorId(tgt) {
+                engagedEnemyIds.insert(src)
+            }
+        case "26":
+            guard fields.count > 7 else { return }
+            let src = fields[5]
+            let tgt = fields[7]
+            if Self.isPlayerActorId(src) && Self.isNpcActorId(tgt) {
+                engagedEnemyIds.insert(tgt)
+            } else if Self.isNpcActorId(src) && Self.isPlayerActorId(tgt) {
+                engagedEnemyIds.insert(src)
+            }
+        case "35":
+            guard fields.count > 4 else { return }
+            let src = fields[2]
+            let tgt = fields[4]
+            if Self.isPlayerActorId(src) && Self.isNpcActorId(tgt) {
+                engagedEnemyIds.insert(tgt)
+            } else if Self.isNpcActorId(src) && Self.isPlayerActorId(tgt) {
+                engagedEnemyIds.insert(src)
+            }
+        case "04", "25":
+            if fields.count > 2 {
+                engagedEnemyIds.remove(fields[2])
+            }
+        default:
+            break
+        }
+    }
+
+    private func shouldSuppressUnengagedMobLine(code: String, fields: [String]) -> Bool {
+        switch code {
+        case "20", "21", "22":
+            guard fields.count > 6 else { return false }
+            let src = fields[2]
+            let tgt = fields[6]
+            guard Self.isNpcActorId(src) else { return false }
+            if Self.isPlayerActorId(tgt) { return false }
+            return !engagedEnemyIds.contains(src)
+        case "26":
+            guard fields.count > 7 else { return false }
+            let src = fields[5]
+            let tgt = fields[7]
+            guard Self.isNpcActorId(src) else { return false }
+            if Self.isPlayerActorId(tgt) { return false }
+            return !engagedEnemyIds.contains(src)
+        default:
+            return false
+        }
     }
 }

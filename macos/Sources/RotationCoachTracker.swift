@@ -236,9 +236,14 @@ final class RotationCoachTracker {
     private var burstAlignedCount: Int = 0
     private var burstTotalMajorCDs: Int = 0
 
-    // Continuous Mid-Fight Live Priority Advisor state (SGE / PLD / PCT + 18-job fallback)
+    // Continuous Mid-Fight Live Priority Advisor state (ALL 21 jobs)
     private var activeSelfBuffs: [String: Date] = [:]        // effectId -> expiresAt
     private var pldBladeStage: Int = 0                       // 0=none, 1=Confiteor, 2=Faith, 3=Truth, 4=Valor
+    private var drkDeliriumStage: Int = 0                    // 0=none, 1=Scarlet, 2=Comeuppance, 3=Torcleaver
+    private var gnbFangStage: Int = 0                        // 0=none, 1=Savage Claw, 2=Wicked Talon
+    private var gnbReignStage: Int = 0                       // 0=none, 1=Noble Blood, 2=Lion Heart
+    private var rdmMeleeStage: Int = 0                       // 0=none, 1=Zwerchhau, 2=Redoublement, 3=Verflare/holy, 4=Scorch, 5=Resolution
+    private var vprReawakenStage: Int = 0                    // 0=none, 1..4=Gen 1..4, 5=Ouroboros
     private var sgePhlegmaCharges: Double = 2.0
     private var sgePhlegmaUpdatedAt: Date?
     private var pctHasCreatureCanvas: Bool = true
@@ -266,73 +271,8 @@ final class RotationCoachTracker {
 
     // MARK: Verified Dawntrail 7.x Static Tables (XIVAPI v2)
 
-    /// Dawntrail 7.x The Balance Openers for the user's 3 primary jobs (`SGE`, `PLD`, `PCT`).
-    static let openerDefinitions: [String: OpenerDefinition] = [
-        "SGE": OpenerDefinition(
-            job: "SGE",
-            title: "SGE 7.x Standard Opener",
-            steps: [
-                OpenerStep(index: 0, ids: ["5EE2"], label: "Eukrasia", isWeave: false, hint: "Prepull -2s"),
-                OpenerStep(index: 1, ids: ["5EFA", "5EFC"], label: "Euk. Dosis III", isWeave: false, hint: "Pull DoT (or Toxikon)"),
-                OpenerStep(index: 2, ids: ["5EF8"], label: "Dosis III", isWeave: false, hint: "GCD 2"),
-                OpenerStep(index: 3, ids: ["5EF8"], label: "Dosis III", isWeave: false, hint: "GCD 3 (2m buffs up)"),
-                OpenerStep(index: 4, ids: ["5EF9"], label: "Phlegma III", isWeave: false, hint: "Burst GCD 1"),
-                OpenerStep(index: 5, ids: ["90A9"], label: "Psyche", isWeave: true, hint: "Weave inside buffs!", isOptional: true),
-                OpenerStep(index: 6, ids: ["5EF9"], label: "Phlegma III", isWeave: false, hint: "Burst GCD 2"),
-                OpenerStep(index: 7, ids: ["5EF8"], label: "Dosis III", isWeave: false, hint: "Filler GCD"),
-                OpenerStep(index: 8, ids: ["5EF8"], label: "Dosis III", isWeave: false, hint: "Filler GCD"),
-                OpenerStep(index: 9, ids: ["5EF8"], label: "Dosis III", isWeave: false, hint: "Opener complete"),
-            ]
-        ),
-        "PLD": OpenerDefinition(
-            job: "PLD",
-            title: "PLD 7.x Standard Opener",
-            steps: [
-                OpenerStep(index: 0, ids: ["1CD8"], label: "Holy Spirit", isWeave: false, hint: "Prepull -1.75s"),
-                OpenerStep(index: 1, ids: ["9"], label: "Fast Blade", isWeave: false, hint: "GCD 1 (Pot)"),
-                OpenerStep(index: 2, ids: ["F"], label: "Riot Blade", isWeave: false, hint: "GCD 2"),
-                OpenerStep(index: 3, ids: ["DD3"], label: "Royal Authority", isWeave: false, hint: "GCD 3 -> Double Weave"),
-                OpenerStep(index: 4, ids: ["14"], label: "Fight or Flight", isWeave: true, hint: "Weave 1/2", isOptional: true),
-                OpenerStep(index: 5, ids: ["9039", "1CD7"], label: "Imperator", isWeave: true, hint: "Weave 2/2", isOptional: true),
-                OpenerStep(index: 6, ids: ["404B"], label: "Confiteor", isWeave: false, hint: "Burst GCD 1"),
-                OpenerStep(index: 7, ids: ["17"], label: "Circle of Scorn", isWeave: true, hint: "Weave 1/2", isOptional: true),
-                OpenerStep(index: 8, ids: ["6493"], label: "Expiacion", isWeave: true, hint: "Weave 2/2", isOptional: true),
-                OpenerStep(index: 9, ids: ["6494"], label: "Blade of Faith", isWeave: false, hint: "Burst GCD 2"),
-                OpenerStep(index: 10, ids: ["404D"], label: "Intervene", isWeave: true, hint: "Weave Charge 1", isOptional: true),
-                OpenerStep(index: 11, ids: ["6495"], label: "Blade of Truth", isWeave: false, hint: "Burst GCD 3"),
-                OpenerStep(index: 12, ids: ["404D"], label: "Intervene", isWeave: true, hint: "Weave Charge 2", isOptional: true),
-                OpenerStep(index: 13, ids: ["6496"], label: "Blade of Valor", isWeave: false, hint: "Burst GCD 4"),
-                OpenerStep(index: 14, ids: ["903A"], label: "Blade of Honor", isWeave: true, hint: "Weave Finisher!", isOptional: true),
-                OpenerStep(index: 15, ids: ["DD2"], label: "Goring Blade", isWeave: false, hint: "Burst GCD 5"),
-                OpenerStep(index: 16, ids: ["404C"], label: "Atonement", isWeave: false, hint: "Sword Oath 1/3"),
-                OpenerStep(index: 17, ids: ["9036"], label: "Supplication", isWeave: false, hint: "Sword Oath 2/3"),
-                OpenerStep(index: 18, ids: ["9037"], label: "Sepulchre", isWeave: false, hint: "Sword Oath 3/3"),
-                OpenerStep(index: 19, ids: ["1CD8"], label: "Holy Spirit", isWeave: false, hint: "Divine Might Finish!"),
-            ]
-        ),
-        "PCT": OpenerDefinition(
-            job: "PCT",
-            title: "PCT 7.x 2nd-GCD Starry Opener",
-            steps: [
-                OpenerStep(index: 0, ids: ["8780"], label: "Rainbow Drip", isWeave: false, hint: "Prepull -4s (3 Canvases)"),
-                OpenerStep(index: 1, ids: ["875A"], label: "Fire in Red", isWeave: false, hint: "GCD 1 -> Double Weave"),
-                OpenerStep(index: 2, ids: ["876E", "876F", "8770", "8771"], label: "Living Muse", isWeave: true, hint: "Pom/Wing/Claw/Maw", isOptional: true),
-                OpenerStep(index: 3, ids: ["8772"], label: "Striking Muse", isWeave: true, hint: "Prep Hammer", isOptional: true),
-                OpenerStep(index: 4, ids: ["8769", "876A", "876B", "8768", "875B"], label: "Wing Motif / Aero", isWeave: false, hint: "GCD 2 -> Starry Muse"),
-                OpenerStep(index: 5, ids: ["8773"], label: "Starry Muse", isWeave: true, hint: "2m Raid Buff!", isOptional: true),
-                OpenerStep(index: 6, ids: ["877B"], label: "Subtractive Pal.", isWeave: true, hint: "Free Subtractive", isOptional: true),
-                OpenerStep(index: 7, ids: ["8776"], label: "Hammer Stamp", isWeave: false, hint: "Hammer 1/3"),
-                OpenerStep(index: 8, ids: ["8777"], label: "Hammer Brush", isWeave: false, hint: "Hammer 2/3"),
-                OpenerStep(index: 9, ids: ["8778"], label: "Polishing Hammer", isWeave: false, hint: "Hammer 3/3"),
-                OpenerStep(index: 10, ids: ["8767"], label: "Comet in Black", isWeave: false, hint: "Hyperphantasia 1"),
-                OpenerStep(index: 11, ids: ["875D"], label: "Blizzard in Cyan", isWeave: false, hint: "Hyperphantasia 2"),
-                OpenerStep(index: 12, ids: ["875E"], label: "Stone in Yellow", isWeave: false, hint: "Hyperphantasia 3"),
-                OpenerStep(index: 13, ids: ["875F"], label: "Thunder in Mag.", isWeave: false, hint: "Hyperphantasia 4"),
-                OpenerStep(index: 14, ids: ["8779"], label: "Star Prism", isWeave: false, hint: "Burst Capstone!"),
-                OpenerStep(index: 15, ids: ["8780"], label: "Rainbow Drip", isWeave: false, hint: "Instant Rainbow Bright!"),
-            ]
-        ),
-    ]
+    /// All 21 Dawntrail 7.x The Balance Openers (sourced from `RotationJobDatabase`).
+    static var openerDefinitions: [String: OpenerDefinition] { RotationJobDatabase.openerDefinitions }
 
     /// Core 30s/60s/120s offensive CDs across all 21 Dawntrail combat jobs (XIVAPI v2 verified).
     private static let jobOffenseCDs: [String: [TrackedOffenseCDSpec]] = [
@@ -474,49 +414,25 @@ final class RotationCoachTracker {
         "BLM": [TrackedDoTSpec(ids: ["F1F", "F20"], name: "High Thunder", refreshAt: 3.5, earlyClipAbove: 6.0)],
     ]
 
-    /// Tracked `Ready` procs: effectId -> (displayName, consumerAbilityIds).
-    private static let trackedProcs: [String: (name: String, consumers: Set<String>)] = [
-        "76E": ("Atonement Ready", ["404C"]),
-        "EF3": ("Supplication Ready", ["9036"]),
-        "EF4": ("Sepulchre Ready", ["9037"]),
-        "A71": ("Divine Might", ["1CD8", "404A"]),
-        "EF7": ("Blade of Honor Ready", ["903A"]),
-        "F07": ("Goring Blade Ready", ["DD2"]),
-        "E61": ("Starstruck", ["8779"]),
-        "E5F": ("Rainbow Bright", ["8780"]),
-        "E60": ("Hammer Time", ["8776", "8777", "8778"]),
-        "E6A": ("Subtractive Spectrum", ["877B"]),
-        "A5":  ("Firestarter", ["98"]),
-        "4D2": ("Verfire Ready", ["1D56"]),
-        "4D3": ("Verstone Ready", ["1D57"]),
-    ]
+    /// Tracked `Ready` procs across ALL 21 jobs.
+    private static var trackedProcs: [String: (name: String, consumers: Set<String>)] { RotationJobDatabase.trackedProcs }
 
-    /// Non-standard GCD recast durations (e.g. PCT 3.3s Subtractive / 4.0s Motifs / 6.0s Rainbow Drip, SGE 1.0s Eukrasia).
-    private static let specialGCDRecasts: [String: Double] = [
-        "5EE2": 1.0,  // Eukrasia
-        "5EFA": 1.5,  // Eukrasian Dosis III
-        "875D": 3.3,  // Blizzard in Cyan
-        "875E": 3.3,  // Stone in Yellow
-        "875F": 3.3,  // Thunder in Magenta
-        "8767": 3.3,  // Comet in Black
-        "8768": 4.0, "8769": 4.0, "876A": 4.0, "876B": 4.0, "876C": 4.0, "876D": 4.0, // PCT Motifs
-        "8780": 6.0,  // Hardcast Rainbow Drip (reduced to 2.5s when Rainbow Bright active)
-    ]
+    /// Non-standard GCD recast durations across ALL 21 jobs.
+    private static var specialGCDRecasts: [String: Double] { RotationJobDatabase.specialGCDRecasts }
 
-    /// Known oGCD Ability IDs (never counted as GCDs for ABC uptime).
+    /// Known oGCD Ability IDs across ALL 21 jobs (never counted as GCDs for ABC uptime).
     private static let knownOGCDIds: Set<String> = {
         var set: Set<String> = [
             // Neutral utility, defensive mits, heals, movement, potions
             "1D8A", "1D89", "1D87", "1D88", "1D7D", "1D6F", "1D6D", "1D71", "1D72", "1D7F", "1D90",
             "1D6B", "1D6C", "1D6E", "1D70", "1D76", "1D77", "1D79", "1D7A", "1D7B", "1D7C", "1D7E",
-            "3", "4", "34E", // Sprint, Return, Medicine/Gemdraught
-            // SGE oGCDs
+            "3", "4", "34E",
+            // SGE / PLD / PCT oGCDs
             "5EEA", "5EEB", "5EEC", "5EED", "5EEE", "5EEF", "5EF0", "5EF5", "5EF6", "5EF7", "5EFD", "90A9", "90AB", "5EE6", "5EDD",
-            // PLD oGCDs
             "14", "17", "1C", "1E", "DD4", "1CD7", "1CD9", "404D", "6493", "9039", "903A", "11", "6492", "9038",
-            // PCT oGCDs
             "876E", "876F", "8770", "8771", "8772", "8773", "8774", "8775", "877B", "877C", "877D", "877E",
         ]
+        set.formUnion(RotationJobDatabase.extraJobOGCDIds)
         for list in jobOffenseCDs.values {
             for spec in list where !spec.isGCD {
                 set.formUnion(spec.abilityIds)
@@ -530,22 +446,20 @@ final class RotationCoachTracker {
         "7", "8", "3", "34E", // Auto-attacks, Sprint, Potion
         "1D8A", "1D89", "1D87", "1D88", "1D7D", "1D6F", "1D6D", "1D71", "1D72", "1D7F", "1D90",
         "1D6B", "1D6C", "1D6E", "1D70", "1D76", "1D77", "1D79", "1D7A", "1D7B", "1D7C", "1D7E",
-        // SGE heals/mits/movement
-        "5EEA", "5EEB", "5EEC", "5EED", "5EEE", "5EEF", "5EF0", "5EF5", "5EF6", "5EF7", "5EFD", "90AB", "5EE6", "5EDD",
-        // PLD mits/utility
+        // Tank mits & stances (WAR/PLD/DRK/GNB)
         "1C", "1E", "DD4", "1CD9", "11", "6492", "9038",
-        // PCT defense/movement
-        "877C", "877D", "877E",
+        "30", "2C", "2B", "28", "1CDC", "4050", "6497", "903B",
+        "E2D", "E34", "4057", "1CE1", "3F0E", "3F20", "64A1",
+        // Healer heals/mits/movement (SGE/WHM/SCH/AST)
+        "5EEA", "5EEB", "5EEC", "5EED", "5EEE", "5EEF", "5EF0", "5EF5", "5EF6", "5EF7", "5EFD", "90AB", "5EE6", "5EDD",
+        "4098", "6506", "BC", "650C", "E01", "E1D", "40AF", "90A7",
+        // DPS defense/movement
+        "877C", "877D", "877E", "1CED", "41F9", "3E8C", "6501",
     ]
 
-    /// Expected 1-2-3 combo follow-ups for broken-combo detection.
-    private static let comboRequires: [String: (requiredPrev: String, name: String)] = [
-        // PLD: Fast Blade (9) -> Riot Blade (F) -> Royal Authority (DD3)
-        "F":   ("9", "Riot Blade"),
-        "DD3": ("F", "Royal Authority"),
-    ]
-
-    private static let comboStarters: Set<String> = ["9"]
+    /// Expected 1-2-3 combo follow-ups across ALL combo jobs.
+    private static var comboRequires: [String: (requiredPrev: String, name: String)] { RotationJobDatabase.comboRequires }
+    private static var comboStarters: Set<String> { RotationJobDatabase.comboStarters }
 
     // MARK: Lifecycle & Controls
 
@@ -579,7 +493,7 @@ final class RotationCoachTracker {
     func startOpenerDrill(forJob jobOverride: String? = nil) -> Bool {
         let targetJob = (jobOverride ?? primaryPlayerJob).uppercased()
         guard let def = Self.openerDefinitions[targetJob] else {
-            drillFeedbackText = "Opener drills ready for SGE, PLD, PCT (switch job or pick one)"
+            drillFeedbackText = "Pick any of the 21 combat jobs in the Drill menu (or switch job)"
             drillFeedbackKind = .neutral
             emitSnapshot()
             return false
@@ -668,6 +582,11 @@ final class RotationCoachTracker {
         transientNudge = nil
         activeSelfBuffs.removeAll()
         pldBladeStage = 0
+        drkDeliriumStage = 0
+        gnbFangStage = 0
+        gnbReignStage = 0
+        rdmMeleeStage = 0
+        vprReawakenStage = 0
         sgePhlegmaCharges = 2.0
         sgePhlegmaUpdatedAt = nil
         pctHasCreatureCanvas = true
@@ -928,12 +847,13 @@ final class RotationCoachTracker {
         if tgtIsSelf, let proc = Self.trackedProcs[efId] {
             activeProcs[efId] = (proc.name, now.addingTimeInterval(max(duration, 3.0)))
         }
-        // Track live combat buffs for Mid-Fight Priority Advisor (FoF, Requiescat, Confiteor Ready, Eukrasia, PCT Subtractive/Aetherhues/Monochrome/Hyperphantasia)
+        // Track live combat buffs for Mid-Fight Priority Advisor across ALL 21 jobs
         if tgtIsSelf {
-            let trackedBuffIds: Set<String> = ["4C", "558", "559", "BCB", "A2E", "E5A", "E5B", "E5C", "E68", "E6B", "E60", "E61", "E5F", "E6A"]
-            if trackedBuffIds.contains(efId) {
+            if RotationJobDatabase.trackedLiveBuffIds.contains(efId) {
                 activeSelfBuffs[efId] = now.addingTimeInterval(max(duration, 3.0))
                 if efId == "BCB" && pldBladeStage == 0 { pldBladeStage = 1 }
+                if (efId == "7B4" || efId == "7CC") && drkDeliriumStage == 0 { drkDeliriumStage = 1 }
+                if efId == "E56" && vprReawakenStage == 0 { vprReawakenStage = 1 }
                 if efId == "E60" && pctHammerStage == 0 { pctHammerStage = 1 }
                 if efId == "E5B" { pctLastElementalStep = 1 }
                 if efId == "E5C" { pctLastElementalStep = 2 }
@@ -956,8 +876,11 @@ final class RotationCoachTracker {
 
         if tgtIsSelf, activeSelfBuffs.removeValue(forKey: efId) != nil {
             if efId == "558" || efId == "559" {
-                // Requiescat faded: clear blade chain if still pending
                 if pldBladeStage > 0 { pldBladeStage = 0 }
+            } else if efId == "7B4" || efId == "7CC" {
+                drkDeliriumStage = 0
+            } else if efId == "E56" {
+                vprReawakenStage = 0
             } else if efId == "E60" {
                 pctHammerStage = 0
             } else if efId == "E5B" || efId == "E5C" {
@@ -1436,6 +1359,76 @@ final class RotationCoachTracker {
             default: break
             }
         }
+
+        // WAR instant-consume updates
+        if primaryPlayerJob == "WAR" {
+            switch aid {
+            case "1CDD": activeSelfBuffs["499"] = now.addingTimeInterval(15.0)
+            case "34":   activeSelfBuffs["769"] = now.addingTimeInterval(30.0)
+            case "4051": activeSelfBuffs.removeValue(forKey: "769"); activeProcs.removeValue(forKey: "769")
+            case "6499": activeSelfBuffs.removeValue(forKey: "A40"); activeProcs.removeValue(forKey: "A40"); activeSelfBuffs["EFA"] = now.addingTimeInterval(20.0)
+            case "903D": activeSelfBuffs.removeValue(forKey: "EFA"); activeProcs.removeValue(forKey: "EFA")
+            case "903C": activeSelfBuffs.removeValue(forKey: "F3D"); activeProcs.removeValue(forKey: "F3D")
+            default: break
+            }
+        }
+
+        // DRK Delirium chain & Disesteem
+        if primaryPlayerJob == "DRK" {
+            switch aid {
+            case "1CDE": drkDeliriumStage = 1; activeSelfBuffs["7B4"] = now.addingTimeInterval(15.0)
+            case "9040": drkDeliriumStage = 2
+            case "9041": drkDeliriumStage = 3
+            case "9042": drkDeliriumStage = 0; activeSelfBuffs.removeValue(forKey: "7B4")
+            case "9044": activeSelfBuffs.removeValue(forKey: "EFD"); activeProcs.removeValue(forKey: "EFD")
+            default: break
+            }
+        }
+
+        // GNB Gnashing Fang, Continuation, & Lion Heart chains
+        if primaryPlayerJob == "GNB" {
+            switch aid {
+            case "3F0A": activeSelfBuffs["727"] = now.addingTimeInterval(20.0); activeSelfBuffs["F2E"] = now.addingTimeInterval(30.0)
+            case "3F12": gnbFangStage = 1; activeSelfBuffs["732"] = now.addingTimeInterval(10.0)
+            case "3F13": gnbFangStage = 2; activeSelfBuffs["733"] = now.addingTimeInterval(10.0)
+            case "3F16": gnbFangStage = 0; activeSelfBuffs["734"] = now.addingTimeInterval(10.0)
+            case "3F1C": activeSelfBuffs.removeValue(forKey: "732"); activeProcs.removeValue(forKey: "732")
+            case "3F1D": activeSelfBuffs.removeValue(forKey: "733"); activeProcs.removeValue(forKey: "733")
+            case "3F1E": activeSelfBuffs.removeValue(forKey: "734"); activeProcs.removeValue(forKey: "734")
+            case "649F": activeSelfBuffs.removeValue(forKey: "A7E"); activeProcs.removeValue(forKey: "A7E")
+            case "3F19": activeSelfBuffs.removeValue(forKey: "F2E"); activeProcs.removeValue(forKey: "F2E")
+            case "9049": gnbReignStage = 1; activeSelfBuffs.removeValue(forKey: "F00"); activeProcs.removeValue(forKey: "F00")
+            case "904A": gnbReignStage = 2
+            case "904B": gnbReignStage = 0
+            default: break
+            }
+        }
+
+        // VPR Reawaken 4-Gen + Ouroboros chain
+        if primaryPlayerJob == "VPR" {
+            switch aid {
+            case "8742": vprReawakenStage = 1
+            case "8743": vprReawakenStage = 2
+            case "8744": vprReawakenStage = 3
+            case "8745": vprReawakenStage = 4
+            case "8746": vprReawakenStage = 5
+            case "8747": vprReawakenStage = 0; activeSelfBuffs.removeValue(forKey: "E56")
+            default: break
+            }
+        }
+
+        // RDM Enchanted Melee -> Finisher chain
+        if primaryPlayerJob == "RDM" {
+            switch aid {
+            case "1D67": rdmMeleeStage = 1
+            case "1D68": rdmMeleeStage = 2
+            case "1D69": rdmMeleeStage = 3
+            case "1D65", "1D66": rdmMeleeStage = 4
+            case "4092": rdmMeleeStage = 5
+            case "6502": rdmMeleeStage = 0
+            default: break
+            }
+        }
     }
 
     private func syncSgePhlegmaCharges(now: Date) {
@@ -1465,11 +1458,446 @@ final class RotationCoachTracker {
 
     private func computeLivePriorityAdvice(now: Date, burstLive: Bool, nextBurstIn: Double?) -> LivePriorityAdvice {
         switch primaryPlayerJob {
+        // Featured Mains
+        case "WAR": return computeWARPriority(now: now, burstLive: burstLive)
         case "PLD": return computePLDPriority(now: now, burstLive: burstLive)
         case "SGE": return computeSGEPriority(now: now, burstLive: burstLive, nextBurstIn: nextBurstIn)
         case "PCT": return computePCTPriority(now: now, burstLive: burstLive)
+        // Other Tanks
+        case "DRK": return computeDRKPriority(now: now)
+        case "GNB": return computeGNBPriority(now: now)
+        // Other Healers
+        case "WHM": return computeHealerPriority(now: now, dotName: "Dia", filler: "Glare III", burstProcId: "F27", burstProcName: "Glare IV", weaveOrder: [("Presence of Mind", "120s Haste!"), ("Assize", "40s Burst oGCD")])
+        case "SCH": return computeHealerPriority(now: now, dotName: "Biolysis", filler: "Broil IV", burstProcId: nil, burstProcName: "", weaveOrder: [("Chain Stratagem", "2m Raid Buff!"), ("Aetherflow", "60s +3 Flow")], procWeave: ("F2A", "Baneful Impaction", "Lv92 DoT oGCD!"))
+        case "AST": return computeHealerPriority(now: now, dotName: "Combust III", filler: "Fall Malefic", burstProcId: nil, burstProcName: "", weaveOrder: [("Divination", "2m Raid Buff!"), ("Earthly Star", "60s Star!"), ("Lightspeed", "60s Swift!")], procWeave: ("F35", "Oracle", "Lv92 Burst oGCD!"))
+        // Melee DPS
+        case "MNK": return computeMNKPriority(now: now)
+        case "DRG": return computeDRGPriority(now: now)
+        case "NIN": return computeNINPriority(now: now)
+        case "SAM": return computeSAMPriority(now: now)
+        case "RPR": return computeRPRPriority(now: now)
+        case "VPR": return computeVPRPriority(now: now)
+        // Physical Ranged
+        case "BRD": return computeBRDPriority(now: now)
+        case "MCH": return computeMCHPriority(now: now)
+        case "DNC": return computeDNCPriority(now: now)
+        // Casters
+        case "BLM": return computeBLMPriority(now: now)
+        case "SMN": return computeSMNPriority(now: now)
+        case "RDM": return computeRDMPriority(now: now)
         default:    return computeUniversalPriority(now: now)
         }
+    }
+
+    private func computeWARPriority(now: Date, burstLive: Bool) -> LivePriorityAdvice {
+        let tempestRem = dotStates["Surging Tempest"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        let irActive = hasActiveBuff("499", now: now)
+        let irCD = cdRemaining("Inner Release", now: now)
+        let uphCD = cdRemaining("Upheaval", now: now)
+        let infCD = cdRemaining("Infuriate", now: now)
+
+        // 1. Weave Priority
+        var weave: String? = nil
+        var weaveReason = ""
+        if irCD <= 0.5 && tempestRem > 6.0 && !irActive {
+            weave = "Inner Release"; weaveReason = "60s Crit/DH Burst!"
+        } else if hasActiveBuff("F3D", now: now) {
+            weave = "Primal Wrath"; weaveReason = "Spend Wrathful!"
+        } else if uphCD <= 0.5 && tempestRem > 1.0 {
+            weave = "Upheaval"; weaveReason = "30s oGCD Ready!"
+        } else if infCD <= 0.5 && !hasActiveBuff("769", now: now) && !irActive {
+            weave = "Infuriate"; weaveReason = "+50 Gauge & Chaos!"
+        }
+
+        // 2. GCD Priority
+        let nextGCD: String
+        let reason: String
+        var urgent = false
+        var followLabel = ""
+        var followHint = ""
+
+        if hasActiveBuff("EFA", now: now) {
+            nextGCD = "Primal Ruination"; reason = "Lv100 Guaranteed Crit!"; urgent = true
+            followLabel = irActive ? "Fell Cleave" : "Combo"; followHint = "Next GCD"
+        } else if hasActiveBuff("A40", now: now) && (burstLive || !irActive || buffRemaining("A40", now: now) < 8.0) {
+            nextGCD = "Primal Rend"; reason = "Spend Primal Rend!"; urgent = true
+            followLabel = "Primal Ruination"; followHint = "Lv100 Follow-up"
+        } else if hasActiveBuff("769", now: now) && !irActive {
+            nextGCD = "Inner Chaos"; reason = "Spend Nascent Chaos!"; urgent = true
+            followLabel = "Heavy Swing"; followHint = "Combo"
+        } else if irActive {
+            nextGCD = "Fell Cleave"; reason = "Inner Release Burst!"; urgent = true
+            followLabel = "Primal Wrath"; followHint = "After 3x Cleaves"
+        } else if lastComboActionId == "1F" {
+            nextGCD = "Maim"; reason = "Combo 2/3"
+            followLabel = tempestRem < 15.0 ? "Storm's Eye" : "Storm's Path"
+            followHint = tempestRem < 15.0 ? "Refresh Tempest!" : "+20 Beast Gauge"
+        } else if lastComboActionId == "25" {
+            if tempestRem < 15.0 {
+                nextGCD = "Storm's Eye"; reason = tempestRem <= 0 ? "Tempest Dropped!" : String(format: "Refresh Tempest (%.0fs)", tempestRem); urgent = tempestRem < 6.0
+            } else {
+                nextGCD = "Storm's Path"; reason = "Combo 3/3 (+20 Gauge)"
+            }
+            followLabel = "Heavy Swing"; followHint = "Restart Combo"
+        } else {
+            nextGCD = "Heavy Swing"; reason = tempestRem <= 0 ? "Build Surging Tempest!" : "Combo 1/3"; urgent = tempestRem <= 0
+            followLabel = "Maim"; followHint = "Combo 2/3"
+        }
+
+        return LivePriorityAdvice(
+            nextGCD: nextGCD, nextGCDReason: reason, nextGCDUrgent: urgent,
+            weaveAction: weave, weaveReason: weaveReason,
+            followUpLabel: followLabel, followUpHint: followHint
+        )
+    }
+
+    private func computeDRKPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Living Shadow", now: now) <= 0.5 { weave = "Living Shadow"; weaveReason = "120s Esteem!" }
+        else if cdRemaining("Delirium", now: now) <= 0.5 { weave = "Delirium"; weaveReason = "60s Burst Combo!" }
+        else if cdRemaining("Shadowbringer", now: now) <= 0.5 { weave = "Shadowbringer"; weaveReason = "60s oGCD Ready!" }
+        else if cdRemaining("Carve and Spit", now: now) <= 0.5 { weave = "Carve and Spit"; weaveReason = "60s MP + Dmg!" }
+
+        if hasActiveBuff("EFD", now: now) {
+            return LivePriorityAdvice(nextGCD: "Disesteem", nextGCDReason: "Lv100 Burst GCD!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Hard Slash", followUpHint: "Combo")
+        }
+        if drkDeliriumStage == 1 {
+            return LivePriorityAdvice(nextGCD: "Scarlet Delirium", nextGCDReason: "Delirium 1/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Comeuppance", followUpHint: "Delirium 2/3")
+        } else if drkDeliriumStage == 2 {
+            return LivePriorityAdvice(nextGCD: "Comeuppance", nextGCDReason: "Delirium 2/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Torcleaver", followUpHint: "Delirium 3/3")
+        } else if drkDeliriumStage == 3 {
+            return LivePriorityAdvice(nextGCD: "Torcleaver", nextGCDReason: "Delirium 3/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Souleater Combo", followUpHint: "Next")
+        }
+        if lastComboActionId == "E21" {
+            return LivePriorityAdvice(nextGCD: "Syphon Strike", nextGCDReason: "Combo 2/3 (+MP)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Souleater", followUpHint: "Combo 3/3")
+        } else if lastComboActionId == "E27" {
+            return LivePriorityAdvice(nextGCD: "Souleater", nextGCDReason: "Combo 3/3 (+Blood)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Hard Slash", followUpHint: "Combo 1/3")
+        }
+        return LivePriorityAdvice(nextGCD: "Hard Slash", nextGCDReason: "Combo 1/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Syphon Strike", followUpHint: "Combo 2/3")
+    }
+
+    private func computeGNBPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if hasActiveBuff("732", now: now) { weave = "Jugular Rip"; weaveReason = "Continuation!" }
+        else if hasActiveBuff("733", now: now) { weave = "Abdomen Tear"; weaveReason = "Continuation!" }
+        else if hasActiveBuff("734", now: now) { weave = "Eye Gouge"; weaveReason = "Continuation!" }
+        else if hasActiveBuff("A7E", now: now) { weave = "Hypervelocity"; weaveReason = "Continuation!" }
+        else if cdRemaining("No Mercy", now: now) <= 0.5 { weave = "No Mercy"; weaveReason = "60s Burst!" }
+        else if cdRemaining("Bloodfest", now: now) <= 0.5 { weave = "Bloodfest"; weaveReason = "120s +3 Carts!" }
+        else if cdRemaining("Bow Shock", now: now) <= 0.5 { weave = "Bow Shock"; weaveReason = "60s DoT oGCD" }
+        else if cdRemaining("Blasting Zone", now: now) <= 0.5 { weave = "Blasting Zone"; weaveReason = "30s oGCD" }
+
+        let nmActive = hasActiveBuff("727", now: now)
+        if gnbFangStage == 1 {
+            return LivePriorityAdvice(nextGCD: "Savage Claw", nextGCDReason: "Fang 2/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Wicked Talon", followUpHint: "Fang 3/3")
+        } else if gnbFangStage == 2 {
+            return LivePriorityAdvice(nextGCD: "Wicked Talon", nextGCDReason: "Fang 3/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Eye Gouge", followUpHint: "Continuation")
+        } else if gnbReignStage == 1 {
+            return LivePriorityAdvice(nextGCD: "Noble Blood", nextGCDReason: "Lion Heart 2/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Lion Heart", followUpHint: "3/3")
+        } else if gnbReignStage == 2 {
+            return LivePriorityAdvice(nextGCD: "Lion Heart", nextGCDReason: "Lion Heart 3/3!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Keen Edge", followUpHint: "Combo")
+        } else if hasActiveBuff("F2E", now: now) && nmActive {
+            return LivePriorityAdvice(nextGCD: "Sonic Break", nextGCDReason: "No Mercy DoT!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Double Down", followUpHint: "Burst")
+        } else if cdRemaining("Gnashing Fang", now: now) <= 0.5 {
+            return LivePriorityAdvice(nextGCD: "Gnashing Fang", nextGCDReason: "30s Fang Combo!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Jugular Rip", followUpHint: "Weave")
+        } else if hasActiveBuff("F00", now: now) {
+            return LivePriorityAdvice(nextGCD: "Reign of Beasts", nextGCDReason: "Lion Heart 1/3!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Noble Blood", followUpHint: "2/3")
+        } else if lastComboActionId == "3F09" {
+            return LivePriorityAdvice(nextGCD: "Brutal Shell", nextGCDReason: "Combo 2/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Solid Barrel", followUpHint: "+1 Cart")
+        } else if lastComboActionId == "3F0B" {
+            return LivePriorityAdvice(nextGCD: "Solid Barrel", nextGCDReason: "Combo 3/3 (+1 Cart)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Keen Edge", followUpHint: "Combo 1/3")
+        }
+        return LivePriorityAdvice(nextGCD: "Keen Edge", nextGCDReason: "Combo 1/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Brutal Shell", followUpHint: "Combo 2/3")
+    }
+
+    private func computeHealerPriority(
+        now: Date, dotName: String, filler: String,
+        burstProcId: String?, burstProcName: String,
+        weaveOrder: [(String, String)],
+        procWeave: (id: String, name: String, reason: String)? = nil
+    ) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if let pw = procWeave, hasActiveBuff(pw.id, now: now) {
+            weave = pw.name; weaveReason = pw.reason
+        } else {
+            for (cdName, r) in weaveOrder where cdRemaining(cdName, now: now) <= 0.5 {
+                weave = cdName; weaveReason = r; break
+            }
+        }
+        let dotRem = dotStates[dotName]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if dotRem <= 3.5 {
+            return LivePriorityAdvice(
+                nextGCD: dotName,
+                nextGCDReason: dotRem <= 0 ? "DoT Dropped!" : String(format: "Refresh (%.1fs)", dotRem),
+                nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason,
+                followUpLabel: filler, followUpHint: "Filler"
+            )
+        }
+        if let pid = burstProcId, hasActiveBuff(pid, now: now) {
+            return LivePriorityAdvice(
+                nextGCD: burstProcName, nextGCDReason: "Spend Burst Proc!", nextGCDUrgent: true,
+                weaveAction: weave, weaveReason: weaveReason,
+                followUpLabel: filler, followUpHint: "Filler"
+            )
+        }
+        return LivePriorityAdvice(
+            nextGCD: filler, nextGCDReason: "Keep ABC Rolling", nextGCDUrgent: false,
+            weaveAction: weave, weaveReason: weaveReason,
+            followUpLabel: dotRem > 3.5 ? "\(dotName) in \(Int(ceil(dotRem)))s" : "Watch DoT",
+            followUpHint: "Refresh <3.5s"
+        )
+    }
+
+    private func computeMNKPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Riddle of Fire", now: now) <= 0.5 { weave = "Riddle of Fire"; weaveReason = "60s Burst!" }
+        else if cdRemaining("Brotherhood", now: now) <= 0.5 { weave = "Brotherhood"; weaveReason = "2m Raid Buff!" }
+
+        if hasActiveBuff("F03", now: now) {
+            return LivePriorityAdvice(nextGCD: "Fire's Reply", nextGCDReason: "Lv100 Burst Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Opo / Raptor", followUpHint: "Form")
+        }
+        if hasActiveBuff("F02", now: now) {
+            return LivePriorityAdvice(nextGCD: "Wind's Reply", nextGCDReason: "Lv96 Burst Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Opo / Raptor", followUpHint: "Form")
+        }
+        if hasActiveBuff("6E", now: now) {
+            return LivePriorityAdvice(nextGCD: "Blitz Builder (PB)", nextGCDReason: "Perfect Balance Active!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Elixir / Phoenix", followUpHint: "Masterful Blitz")
+        }
+        let dfRem = dotStates["Disciplined Fist"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if dfRem <= 4.0 {
+            return LivePriorityAdvice(nextGCD: "Twin Snakes / Raptor", nextGCDReason: "Refresh Disciplined Fist!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Coeurl Form", followUpHint: "Next")
+        }
+        return LivePriorityAdvice(nextGCD: "Opo → Raptor → Coeurl", nextGCDReason: "Build Fury & Chakra", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Watch PB / RoF", followUpHint: "60s Burst")
+    }
+
+    private func computeDRGPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Lance Charge", now: now) <= 0.5 { weave = "Lance Charge"; weaveReason = "60s Buff!" }
+        else if cdRemaining("Battle Litany", now: now) <= 0.5 { weave = "Battle Litany"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Geirskogul", now: now) <= 0.5 { weave = "Geirskogul"; weaveReason = "Life of Dragon!" }
+        else if hasActiveBuff("F06", now: now) { weave = "Starcross"; weaveReason = "Lv100 Follow-up!" }
+        else if hasActiveBuff("F05", now: now) { weave = "Rise of Dragon"; weaveReason = "Lv92 oGCD!" }
+        else if hasActiveBuff("F04", now: now) { weave = "Nastrond"; weaveReason = "Life oGCD!" }
+        else if hasActiveBuff("4DB", now: now) { weave = "Mirage Dive"; weaveReason = "Spend Dive Ready!" }
+        else if cdRemaining("High Jump", now: now) <= 0.5 { weave = "High Jump"; weaveReason = "30s Jump!" }
+
+        let dotRem = dotStates["Chaotic Spring"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        let nextGCD: String; let reason: String; var urgent = false
+        switch lastGCDAbilityId {
+        case "4B", "405F":
+            if dotRem < 8.0 { nextGCD = "Spiral Blow"; reason = "Refresh DoT Line"; urgent = dotRem < 4.5 }
+            else { nextGCD = "Lance Barrage"; reason = "Heavens Combo 2/5" }
+        case "905B": nextGCD = "Chaotic Spring"; reason = "Apply Rear DoT!"; urgent = dotRem < 4.5
+        case "905A": nextGCD = "Heavens' Thrust"; reason = "Big Combo Hit 3/5"
+        case "64AC": nextGCD = "Wheeling Thrust"; reason = "Combo 4/5 (Rear)"
+        case "64AB": nextGCD = "Fang and Claw"; reason = "Combo 4/5 (Flank)"
+        case "DE4", "DE2": nextGCD = "Drakesbane"; reason = "Combo 5/5 Finisher!"
+        default: nextGCD = "Raiden / True Thrust"; reason = "Start 5-Hit Combo"
+        }
+        return LivePriorityAdvice(nextGCD: nextGCD, nextGCDReason: reason, nextGCDUrgent: urgent, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Keep 5-Hit Flowing", followUpHint: "DRG")
+    }
+
+    private func computeNINPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Dokumori", now: now) <= 0.5 { weave = "Dokumori"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Kunai's Bane", now: now) <= 0.5 { weave = "Kunai's Bane"; weaveReason = "60s Vuln!" }
+        else if hasActiveBuff("F0B", now: now) { weave = "Tenri Jindo"; weaveReason = "Lv100 TCJ Finisher!" }
+        else if cdRemaining("Dream Within a Dream", now: now) <= 0.5 { weave = "Dream Within Dream"; weaveReason = "60s oGCD!" }
+
+        if hasActiveBuff("1F1", now: now) {
+            return LivePriorityAdvice(nextGCD: "Hyosho Ranryu", nextGCDReason: "Spend Kassatsu!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Fleeting Raiju", followUpHint: "Burst")
+        }
+        if hasActiveBuff("AA3", now: now) {
+            return LivePriorityAdvice(nextGCD: "Phantom Kamaitachi", nextGCDReason: "Spend Bunshin Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Combo", followUpHint: "Next")
+        }
+        if hasActiveBuff("A82", now: now) {
+            return LivePriorityAdvice(nextGCD: "Fleeting Raiju", nextGCDReason: "Spend Raiju Ready!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Aeolian Combo", followUpHint: "Next")
+        }
+        if lastComboActionId == "8C0" {
+            return LivePriorityAdvice(nextGCD: "Gust Slash", nextGCDReason: "Combo 2/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Aeolian / Armor", followUpHint: "Combo 3/3")
+        } else if lastComboActionId == "8C2" {
+            return LivePriorityAdvice(nextGCD: "Aeolian Edge", nextGCDReason: "Combo 3/3 (Rear)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Spinning Edge", followUpHint: "Combo 1/3")
+        }
+        return LivePriorityAdvice(nextGCD: "Spinning Edge", nextGCDReason: "Combo 1/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Gust Slash", followUpHint: "Combo 2/3")
+    }
+
+    private func computeSAMPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Ikishoten", now: now) <= 0.5 { weave = "Ikishoten"; weaveReason = "120s +50 Kenki!" }
+        else if hasActiveBuff("F0F", now: now) { weave = "Zanshin"; weaveReason = "Lv96 Burst oGCD!" }
+        else if cdRemaining("Meikyo Shisui", now: now) <= 0.5 { weave = "Meikyo Shisui"; weaveReason = "Free Sen Finisher!" }
+
+        let dotRem = dotStates["Higanbana"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if hasActiveBuff("B8F", now: now) {
+            return LivePriorityAdvice(nextGCD: "Ogi Namikiri", nextGCDReason: "Spend Ikishoten Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Kaeshi: Namikiri", followUpHint: "Follow-up")
+        }
+        if hasActiveBuff("F10", now: now) {
+            return LivePriorityAdvice(nextGCD: "Tendo Setsugekka", nextGCDReason: "Spend 3-Sen Tendo!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Tendo Kaeshi", followUpHint: "Double Midare!")
+        }
+        if dotRem <= 5.0 {
+            return LivePriorityAdvice(nextGCD: "Higanbana (1 Sen)", nextGCDReason: dotRem <= 0 ? "DoT Dropped!" : String(format: "Refresh DoT (%.1fs)", dotRem), nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Build 3 Sen", followUpHint: "Midare")
+        }
+        return LivePriorityAdvice(nextGCD: "Build 3 Sen → Midare", nextGCDReason: "Gekko / Kasha / Yukikaze", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Higanbana in \(Int(ceil(dotRem)))s", followUpHint: "60s DoT")
+    }
+
+    private func computeRPRPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Arcane Circle", now: now) <= 0.5 { weave = "Arcane Circle"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Gluttony", now: now) <= 0.5 { weave = "Gluttony"; weaveReason = "60s Executioner!" }
+        else if hasActiveBuff("F11", now: now) { weave = "Sacrificium"; weaveReason = "Lv92 Shroud oGCD!" }
+        else if hasActiveBuff("F41", now: now) { weave = "Enshroud"; weaveReason = "Enter Burst Shroud!" }
+
+        let ddRem = dotStates["Death's Design"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if ddRem <= 5.0 {
+            return LivePriorityAdvice(nextGCD: "Shadow of Death", nextGCDReason: ddRem <= 0 ? "Death's Design Dropped!" : String(format: "Refresh +10%% (%.1fs)", ddRem), nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Continue Combo", followUpHint: "RPR")
+        }
+        if hasActiveBuff("F14", now: now) {
+            return LivePriorityAdvice(nextGCD: "Perfectio", nextGCDReason: "Lv100 Burst Finisher!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Soul Slice", followUpHint: "Build Soul")
+        }
+        if hasActiveBuff("F12", now: now) || hasActiveBuff("A1B", now: now) {
+            return LivePriorityAdvice(nextGCD: "Gibbet / Gallows", nextGCDReason: "Spend Executioner/Reaver!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Enshroud", followUpHint: "Burst")
+        }
+        if cdRemaining("Soul Slice", now: now) <= 0.5 {
+            return LivePriorityAdvice(nextGCD: "Soul Slice", nextGCDReason: "30s +50 Soul!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Gibbet / Gallows", followUpHint: "Spend")
+        }
+        if lastComboActionId == "5F35" {
+            return LivePriorityAdvice(nextGCD: "Waxing Slice", nextGCDReason: "Combo 2/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Infernal Slice", followUpHint: "Combo 3/3")
+        } else if lastComboActionId == "5F36" {
+            return LivePriorityAdvice(nextGCD: "Infernal Slice", nextGCDReason: "Combo 3/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Slice", followUpHint: "Combo 1/3")
+        }
+        return LivePriorityAdvice(nextGCD: "Slice", nextGCDReason: "Combo 1/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Waxing Slice", followUpHint: "Combo 2/3")
+    }
+
+    private func computeVPRPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if hasActiveBuff("E51", now: now) { weave = "Twinfang"; weaveReason = "Follow-up Weave!" }
+        else if hasActiveBuff("E52", now: now) { weave = "Twinblood"; weaveReason = "Follow-up Weave!" }
+        else if cdRemaining("Serpent's Ire", now: now) <= 0.5 { weave = "Serpent's Ire"; weaveReason = "120s Ready to Reawaken!" }
+
+        if vprReawakenStage > 0 {
+            let labels = ["First Generation", "Second Generation", "Third Generation", "Fourth Generation", "Ouroboros"]
+            let idx = min(vprReawakenStage - 1, labels.count - 1)
+            return LivePriorityAdvice(nextGCD: labels[idx], nextGCDReason: idx == 4 ? "Burst Capstone!" : "Reawaken \(idx + 1)/4 + Legacy!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: idx < 4 ? "Legacy Weave" : "Combo", followUpHint: "VPR")
+        }
+        if cdRemaining("Vicewinder", now: now) <= 0.5 {
+            return LivePriorityAdvice(nextGCD: "Vicewinder", nextGCDReason: "40s Coil Builder!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Hunter / Swiftskin Coil", followUpHint: "+2x Weaves")
+        }
+        let starter = hasActiveBuff("EBC", now: now) ? "Reaving Fangs" : "Steel Fangs"
+        return LivePriorityAdvice(nextGCD: starter, nextGCDReason: "Follow Glowing Venom!", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Reawaken on 50 Offer", followUpHint: "VPR")
+    }
+
+    private func computeBRDPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Raging Strikes", now: now) <= 0.5 { weave = "Raging Strikes"; weaveReason = "120s Self Buff!" }
+        else if cdRemaining("Battle Voice", now: now) <= 0.5 { weave = "Battle Voice"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Radiant Finale", now: now) <= 0.5 { weave = "Radiant Finale"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Empyreal Arrow", now: now) <= 0.5 { weave = "Empyreal Arrow"; weaveReason = "15s Repertoire!" }
+
+        let cRem = dotStates["Caustic Bite"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        let sRem = dotStates["Stormbite"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if cRem > 0 && sRem > 0 && min(cRem, sRem) <= 4.0 {
+            return LivePriorityAdvice(nextGCD: "Iron Jaws", nextGCDReason: String(format: "Refresh Both DoTs (%.1fs)!", min(cRem, sRem)), nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Burst Shot", followUpHint: "Filler")
+        } else if sRem <= 0 {
+            return LivePriorityAdvice(nextGCD: "Stormbite", nextGCDReason: "Apply Wind DoT!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Caustic Bite", followUpHint: "2nd DoT")
+        } else if cRem <= 0 {
+            return LivePriorityAdvice(nextGCD: "Caustic Bite", nextGCDReason: "Apply Poison DoT!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Burst Shot", followUpHint: "Filler")
+        }
+        if hasActiveBuff("A84", now: now) { return LivePriorityAdvice(nextGCD: "Blast Arrow", nextGCDReason: "Spend Apex Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Burst Shot", followUpHint: "Next") }
+        if hasActiveBuff("F16", now: now) { return LivePriorityAdvice(nextGCD: "Resonant Arrow", nextGCDReason: "Lv96 Barrage Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Radiant Encore", followUpHint: "Next") }
+        if hasActiveBuff("F17", now: now) { return LivePriorityAdvice(nextGCD: "Radiant Encore", nextGCDReason: "Lv100 Finale Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Burst Shot", followUpHint: "Next") }
+        if hasActiveBuff("F15", now: now) { return LivePriorityAdvice(nextGCD: "Refulgent Arrow", nextGCDReason: "Spend Hawk's Eye!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Burst Shot", followUpHint: "Next") }
+        return LivePriorityAdvice(nextGCD: "Burst Shot", nextGCDReason: "Filler · Keep Songs Up", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Iron Jaws in \(Int(ceil(min(cRem, sRem))))s", followUpHint: "DoTs")
+    }
+
+    private func computeMCHPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Barrel Stabilizer", now: now) <= 0.5 { weave = "Barrel Stabilizer"; weaveReason = "120s Hyper + FMF!" }
+        else if cdRemaining("Wildfire", now: now) <= 0.5 { weave = "Wildfire"; weaveReason = "120s Wildfire!" }
+        else if hasActiveBuff("F18", now: now) { weave = "Hypercharge"; weaveReason = "Free Overheat!" }
+
+        if hasActiveBuff("F1A", now: now) { return LivePriorityAdvice(nextGCD: "Full Metal Field", nextGCDReason: "Lv100 Auto-Crit!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Drill / Air Anchor", followUpHint: "Next") }
+        if hasActiveBuff("F19", now: now) { return LivePriorityAdvice(nextGCD: "Excavator", nextGCDReason: "Lv96 +20 Battery!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Drill", followUpHint: "Next") }
+        if cdRemaining("Air Anchor", now: now) <= 0.5 { return LivePriorityAdvice(nextGCD: "Air Anchor", nextGCDReason: "40s +20 Battery!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Drill", followUpHint: "CD") }
+        if cdRemaining("Chain Saw", now: now) <= 0.5 { return LivePriorityAdvice(nextGCD: "Chain Saw", nextGCDReason: "60s -> Excavator!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Excavator", followUpHint: "Proc") }
+        if cdRemaining("Drill", now: now) <= 0.5 { return LivePriorityAdvice(nextGCD: "Drill", nextGCDReason: "20s Big GCD!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "1-2-3 Combo", followUpHint: "Filler") }
+        if lastComboActionId == "1CF3" { return LivePriorityAdvice(nextGCD: "Heated Slug Shot", nextGCDReason: "Combo 2/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Heated Clean Shot", followUpHint: "Combo 3/3") }
+        if lastComboActionId == "1CF4" { return LivePriorityAdvice(nextGCD: "Heated Clean Shot", nextGCDReason: "Combo 3/3 (+10 Bat)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Heated Split Shot", followUpHint: "Combo 1/3") }
+        return LivePriorityAdvice(nextGCD: "Heated Split Shot", nextGCDReason: "Combo 1/3", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Heated Slug Shot", followUpHint: "Combo 2/3")
+    }
+
+    private func computeDNCPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Devilment", now: now) <= 0.5 { weave = "Devilment"; weaveReason = "2m Crit/DH Burst!" }
+        else if cdRemaining("Flourish", now: now) <= 0.5 { weave = "Flourish"; weaveReason = "60s Grant All Procs!" }
+        else if hasActiveBuff("A8B", now: now) { weave = "Fan Dance IV"; weaveReason = "Spend Fourfold!" }
+        else if hasActiveBuff("71C", now: now) { weave = "Fan Dance III"; weaveReason = "Spend Threefold!" }
+
+        if cdRemaining("Technical Step", now: now) <= 0.5 { return LivePriorityAdvice(nextGCD: "Technical Step", nextGCDReason: "2m Raid Buff Dance!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Devilment + Dawn", followUpHint: "Burst") }
+        if hasActiveBuff("F1D", now: now) { return LivePriorityAdvice(nextGCD: "Dance of the Dawn", nextGCDReason: "Lv100 Burst GCD!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Starfall Dance", followUpHint: "Burst") }
+        if hasActiveBuff("A8C", now: now) { return LivePriorityAdvice(nextGCD: "Starfall Dance", nextGCDReason: "Auto-Crit Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Tillana", followUpHint: "Next") }
+        if hasActiveBuff("A8A", now: now) { return LivePriorityAdvice(nextGCD: "Tillana", nextGCDReason: "+50 Esprit!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Saber Dance", followUpHint: "Spend Esprit") }
+        if hasActiveBuff("F1C", now: now) { return LivePriorityAdvice(nextGCD: "Finishing Move", nextGCDReason: "Lv96 Instant Std!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Last Dance", followUpHint: "Follow-up") }
+        if hasActiveBuff("F1B", now: now) { return LivePriorityAdvice(nextGCD: "Last Dance", nextGCDReason: "Lv92 Finisher!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Procs / Combo", followUpHint: "Next") }
+        if cdRemaining("Standard Step", now: now) <= 0.5 { return LivePriorityAdvice(nextGCD: "Standard Step", nextGCDReason: "30s Dance Ready!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Last Dance", followUpHint: "Proc") }
+        if hasActiveBuff("A86", now: now) { return LivePriorityAdvice(nextGCD: "Fountainfall", nextGCDReason: "Spend Silken Flow!", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Cascade", followUpHint: "Combo") }
+        if hasActiveBuff("A85", now: now) { return LivePriorityAdvice(nextGCD: "Reverse Cascade", nextGCDReason: "Spend Silken Sym!", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Fountain", followUpHint: "Combo") }
+        if lastComboActionId == "3E75" { return LivePriorityAdvice(nextGCD: "Fountain", nextGCDReason: "Combo 2/2", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Cascade", followUpHint: "Combo 1/2") }
+        return LivePriorityAdvice(nextGCD: "Cascade", nextGCDReason: "Combo 1/2", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Fountain", followUpHint: "Combo 2/2")
+    }
+
+    private func computeBLMPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Ley Lines", now: now) <= 0.5 { weave = "Ley Lines"; weaveReason = "120s Haste Circle!" }
+        else if cdRemaining("Amplifier", now: now) <= 0.5 { weave = "Amplifier"; weaveReason = "+1 Polyglot!" }
+        else if cdRemaining("Manafont", now: now) <= 0.5 { weave = "Manafont"; weaveReason = "Full MP + AF3!" }
+
+        let thRem = dotStates["High Thunder"]?.activeUntil.map { $0.timeIntervalSince(now) } ?? 0.0
+        if hasActiveBuff("F1E", now: now) && thRem <= 3.5 {
+            return LivePriorityAdvice(nextGCD: "High Thunder", nextGCDReason: thRem <= 0 ? "Apply Thunder DoT!" : String(format: "Refresh DoT (%.1fs)", thRem), nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Fire IV", followUpHint: "Astral Fire")
+        }
+        if hasActiveBuff("A5", now: now) {
+            return LivePriorityAdvice(nextGCD: "Fire III (Proc)", nextGCDReason: "Spend Firestarter!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Fire IV", followUpHint: "Astral Fire")
+        }
+        return LivePriorityAdvice(nextGCD: "Fire IV → Flare Star", nextGCDReason: "6x Fire IV -> Flare Star -> Despair", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Blizzard III / IV", followUpHint: "MP Recovery")
+    }
+
+    private func computeSMNPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if cdRemaining("Searing Light", now: now) <= 0.5 { weave = "Searing Light"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Energy Drain", now: now) <= 0.5 { weave = "Energy Drain"; weaveReason = "60s +2 Flow!" }
+        else if hasActiveBuff("F22", now: now) { weave = "Lux Solaris"; weaveReason = "Free Party Heal!" }
+
+        if hasActiveBuff("A8D", now: now) {
+            return LivePriorityAdvice(nextGCD: "Ruin IV", nextGCDReason: "Spend Further Ruin!", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Demi / Gem Summon", followUpHint: "SMN")
+        }
+        return LivePriorityAdvice(nextGCD: "Demi → Titan/Garuda/Ifrit", nextGCDReason: "Spend Elemental Gems on CD", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Solar Bahamut", followUpHint: "60s Demi Cycle")
+    }
+
+    private func computeRDMPriority(now: Date) -> LivePriorityAdvice {
+        var weave: String? = nil; var weaveReason = ""
+        if hasActiveBuff("F26", now: now) { weave = "Prefulgence"; weaveReason = "Lv100 Burst oGCD!" }
+        else if hasActiveBuff("F24", now: now) { weave = "Vice of Thorns"; weaveReason = "Lv92 Embolden oGCD!" }
+        else if cdRemaining("Embolden", now: now) <= 0.5 { weave = "Embolden"; weaveReason = "2m Raid Buff!" }
+        else if cdRemaining("Manafication", now: now) <= 0.5 { weave = "Manafication"; weaveReason = "Free Melee Combo!" }
+        else if cdRemaining("Fleche", now: now) <= 0.5 { weave = "Fleche"; weaveReason = "25s oGCD!" }
+        else if cdRemaining("Contre Sixte", now: now) <= 0.5 { weave = "Contre Sixte"; weaveReason = "35s oGCD!" }
+
+        switch rdmMeleeStage {
+        case 1: return LivePriorityAdvice(nextGCD: "Ench. Zwerchhau", nextGCDReason: "Melee 2/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Ench. Redoublement", followUpHint: "Melee 3/3")
+        case 2: return LivePriorityAdvice(nextGCD: "Ench. Redoublement", nextGCDReason: "Melee 3/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Verflare / Verholy", followUpHint: "Finisher 1/3")
+        case 3: return LivePriorityAdvice(nextGCD: "Verflare / Verholy", nextGCDReason: "Finisher 1/3 (Lower Mana)", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Scorch", followUpHint: "Finisher 2/3")
+        case 4: return LivePriorityAdvice(nextGCD: "Scorch", nextGCDReason: "Finisher 2/3", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Resolution", followUpHint: "Finisher 3/3")
+        case 5: return LivePriorityAdvice(nextGCD: "Resolution", nextGCDReason: "Finisher 3/3!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Prefulgence / Casting", followUpHint: "Next")
+        default: break
+        }
+        if hasActiveBuff("F25", now: now) {
+            return LivePriorityAdvice(nextGCD: "Grand Impact", nextGCDReason: "Spend Accel Proc!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Jolt / Procs", followUpHint: "Balance Mana")
+        }
+        if hasActiveBuff("4E1", now: now) {
+            return LivePriorityAdvice(nextGCD: "Verthunder / Veraero III", nextGCDReason: "Spend Dualcast (Lower Mana)!", nextGCDUrgent: true, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Verfire / Verstone", followUpHint: "Next")
+        }
+        if hasActiveBuff("4D2", now: now) { return LivePriorityAdvice(nextGCD: "Verfire", nextGCDReason: "Proc (+5 Black -> Dualcast)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Veraero III", followUpHint: "Dualcast") }
+        if hasActiveBuff("4D3", now: now) { return LivePriorityAdvice(nextGCD: "Verstone", nextGCDReason: "Proc (+5 White -> Dualcast)", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Verthunder III", followUpHint: "Dualcast") }
+        return LivePriorityAdvice(nextGCD: "Jolt III", nextGCDReason: "Trigger Dualcast!", nextGCDUrgent: false, weaveAction: weave, weaveReason: weaveReason, followUpLabel: "Verthunder / Veraero III", followUpHint: "Dualcast")
     }
 
     private func computePLDPriority(now: Date, burstLive: Bool) -> LivePriorityAdvice {
