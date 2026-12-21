@@ -723,6 +723,7 @@ final class NativeEngine {
             job: primaryPlayerJob,
             role: primaryPlayerRole
         )
+        combatSuite.updateParty(partyMembers)
         rotationCoach.updatePrimaryPlayer(
             id: primaryPlayerId ?? "",
             name: primaryPlayerName ?? "",

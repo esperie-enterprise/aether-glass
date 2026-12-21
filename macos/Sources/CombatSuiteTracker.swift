@@ -174,6 +174,9 @@ final class CombatSuiteTracker {
     private var hasKardia: Bool = false
     private var hasClosedPosition: Bool = false
     private var warnedMissingStanceThisPull: Bool = false
+    private var partyTankIds: Set<String> = []
+    private var partyNonTankIds: Set<String> = []
+    private var tanksWithStance: Set<String> = []
 
     // Esuna & Rez Triage
     private var deadPlayers: [String: String] = [:]       // playerId -> name
@@ -292,7 +295,7 @@ final class CombatSuiteTracker {
     // MARK: Lifecycle
 
     func updatePrimaryPlayer(id: String, name: String, job: String, role: String) {
-        if !id.isEmpty { primaryPlayerId = id }
+        if !id.isEmpty { primaryPlayerId = id.uppercased() }
         if !name.isEmpty { primaryPlayerName = name }
         if !job.isEmpty && job != "ADV" {
             if job != primaryPlayerJob {
@@ -300,10 +303,42 @@ final class CombatSuiteTracker {
                 hasTankStance = false
                 hasKardia = false
                 hasClosedPosition = false
+                if !primaryPlayerId.isEmpty {
+                    tanksWithStance.remove(primaryPlayerId)
+                }
             }
             primaryPlayerJob = job
         }
         if !role.isEmpty { primaryPlayerRole = role }
+    }
+
+    func updateParty(_ members: [PartyMemberInfo]) {
+        var tanks: Set<String> = []
+        var nonTanks: Set<String> = []
+        for m in members {
+            let uid = m.id.uppercased()
+            guard !uid.isEmpty else { continue }
+            if m.role == "tank" {
+                tanks.insert(uid)
+            } else {
+                nonTanks.insert(uid)
+            }
+        }
+        if !primaryPlayerId.isEmpty {
+            if primaryPlayerRole == "tank" {
+                tanks.insert(primaryPlayerId)
+            } else {
+                nonTanks.insert(primaryPlayerId)
+            }
+        }
+        partyTankIds = tanks
+        partyNonTankIds = nonTanks
+    }
+
+    private static func normalizeHexId(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let stripped = trimmed.drop(while: { $0 == "0" })
+        return stripped.isEmpty ? "0" : String(stripped)
     }
 
     func updateZone(isOpenMobZone: Bool) {
@@ -321,6 +356,10 @@ final class CombatSuiteTracker {
         deadPlayers.removeAll()
         activeRaises.removeAll()
         activeEsuna.removeAll()
+        tanksWithStance.removeAll()
+        if hasTankStance && !primaryPlayerId.isEmpty {
+            tanksWithStance.insert(primaryPlayerId)
+        }
         warnedMissingStanceThisPull = false
         inCombat = false
         onBossCastChanged?(nil)
@@ -336,6 +375,10 @@ final class CombatSuiteTracker {
         deadPlayers.removeAll()
         activeRaises.removeAll()
         activeEsuna.removeAll()
+        tanksWithStance.removeAll()
+        if hasTankStance && !primaryPlayerId.isEmpty {
+            tanksWithStance.insert(primaryPlayerId)
+        }
         warnedMissingStanceThisPull = false
         inCombat = false
         onBossCastChanged?(nil)
@@ -432,11 +475,11 @@ final class CombatSuiteTracker {
         case "21", "22":
             // Ability / AOEAbility (`21|ts|srcId|src|aid|ability|tgtId|tgt|flags|damage|...|24:tgtHP|25:tgtMaxHP`)
             guard fields.count > 7 else { return }
-            let srcId = fields[2]
+            let srcId = fields[2].uppercased()
             let srcName = fields[3]
-            let aid = fields[4].uppercased()
+            let aid = Self.normalizeHexId(fields[4])
             let abilityName = fields[5]
-            let tgtId = fields[6]
+            let tgtId = fields[6].uppercased()
             let tgtName = fields[7]
 
             if isPlayerId(srcId) {
@@ -447,6 +490,13 @@ final class CombatSuiteTracker {
             } else {
                 if isPlayerId(tgtId) {
                     engagedEnemyIds.insert(srcId)
+                    // In 2+ tank parties, if NO tank has stance on AND an enemy auto-attacks a non-tank party member, alert!
+                    if inCombat && primaryPlayerRole == "tank" && partyTankIds.count >= 2 && !hasTankStance && tanksWithStance.isEmpty && !warnedMissingStanceThisPull {
+                        let isAuto = (code == "21") && (abilityName.lowercased() == "attack" || abilityName.lowercased() == "shot")
+                        if isAuto && partyNonTankIds.contains(tgtId) {
+                            triggerNoTankStanceAlert(text: "No Tank Stance ON!")
+                        }
+                    }
                 }
                 // Clear matching boss castbar on completion
                 if activeBossCast?.sourceId == srcId && activeBossCast?.abilityId == aid {
@@ -476,18 +526,18 @@ final class CombatSuiteTracker {
         case "26":
             // GainsEffect (`26|ts|effectId|effect|dur|srcId|src|tgtId|tgt|count`)
             guard fields.count > 8 else { return }
-            let efId = fields[2].uppercased()
+            let efId = Self.normalizeHexId(fields[2])
             let efName = fields[3]
             let dur = Double(fields[4]) ?? 15.0
-            let tgtId = fields[7]
+            let tgtId = fields[7].uppercased()
             let tgtName = fields[8]
             handleGainsEffect(efId: efId, efName: efName, duration: dur, tgtId: tgtId, tgtName: tgtName, now: now)
 
         case "30":
             // LosesEffect (`30|ts|effectId|effect|dur|srcId|src|tgtId|tgt|count`)
             guard fields.count > 7 else { return }
-            let efId = fields[2].uppercased()
-            let tgtId = fields[7]
+            let efId = Self.normalizeHexId(fields[2])
+            let tgtId = fields[7].uppercased()
             handleLosesEffect(efId: efId, tgtId: tgtId, now: now)
 
         case "33":
@@ -553,9 +603,14 @@ final class CombatSuiteTracker {
             }
         }
 
-        // 5. Stance / Partner direct activation
+        // 5. Stance / Partner direct activation (track ALL party tanks, not just self!)
+        if ["1C", "30", "E2D", "3F0E"].contains(aid) {
+            tanksWithStance.insert(srcId)
+            if srcId == primaryPlayerId || (!primaryPlayerName.isEmpty && srcName == primaryPlayerName) {
+                hasTankStance = true
+            }
+        }
         if srcId == primaryPlayerId || (!primaryPlayerName.isEmpty && srcName == primaryPlayerName) {
-            if ["1C", "30", "E2D", "3F0E"].contains(aid) { hasTankStance = true }
             if aid == "5EDD" { hasKardia = true }
             if aid == "3E86" { hasClosedPosition = true }
         }
@@ -572,7 +627,10 @@ final class CombatSuiteTracker {
             activePartyMitBuffs[efId] = (info.0, info.1, info.2, exp)
         }
 
-        // 2. Stance & Partner Watchdog state
+        // 2. Stance & Partner Watchdog state (track ALL party tanks!)
+        if Self.tankStanceEffects.contains(efId) && isPlayerId(tgtId) {
+            tanksWithStance.insert(tgtId)
+        }
         let isPrimary = (tgtId == primaryPlayerId) || (!primaryPlayerName.isEmpty && tgtName == primaryPlayerName)
         if isPrimary {
             if Self.tankStanceEffects.contains(efId) { hasTankStance = true }
@@ -651,6 +709,9 @@ final class CombatSuiteTracker {
         }
         if Self.partyMitEffects[efId] != nil {
             activePartyMitBuffs.removeValue(forKey: efId)
+        }
+        if Self.tankStanceEffects.contains(efId) {
+            tanksWithStance.remove(tgtId)
         }
         if tgtId == primaryPlayerId {
             if Self.tankStanceEffects.contains(efId) { hasTankStance = false }
@@ -774,8 +835,16 @@ final class CombatSuiteTracker {
     private func checkStanceWatchdog() {
         guard stanceWatchdogEnabled, !warnedMissingStanceThisPull else { return }
         let msg: String?
-        if primaryPlayerRole == "tank" && !hasTankStance {
-            msg = "Tank Stance Missing!"
+        if primaryPlayerRole == "tank" {
+            // Only alert on pull if we are the ONLY tank in the party!
+            // In 2+ tank parties (8-man trials/raids), OT intentionally leaves stance OFF while MT holds boss.
+            let totalTanks = max(partyTankIds.count, 1)
+            let anyTankHasStance = hasTankStance || !tanksWithStance.isEmpty
+            if totalTanks <= 1 && !anyTankHasStance {
+                msg = "Tank Stance Missing!"
+            } else {
+                msg = nil
+            }
         } else if primaryPlayerJob == "SGE" && !hasKardia {
             msg = "Kardia Missing!"
         } else if primaryPlayerJob == "DNC" && !hasClosedPosition {
@@ -784,6 +853,11 @@ final class CombatSuiteTracker {
             msg = nil
         }
         guard let alertText = msg else { return }
+        triggerNoTankStanceAlert(text: alertText)
+    }
+
+    private func triggerNoTankStanceAlert(text alertText: String) {
+        guard stanceWatchdogEnabled, !warnedMissingStanceThisPull else { return }
         warnedMissingStanceThisPull = true
         onWatchdogAlert?(HudAlertPayload(
             id: "aether-stance-watchdog",
