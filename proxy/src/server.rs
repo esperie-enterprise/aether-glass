@@ -391,25 +391,56 @@ async fn handle_proxy_socket(
     let (mut up_tx, mut up_rx) = upstream_ws.split();
     let state_up = Arc::clone(&state);
 
-    let c2u = tokio::spawn(async move {
-        while let Some(Ok(msg)) = client_rx.next().await {
-            let tung_msg = match msg {
-                AxumMsg::Text(t) => TungMsg::Text(t.to_string().into()),
-                AxumMsg::Binary(b) => TungMsg::Binary(b),
-                AxumMsg::Ping(p) => TungMsg::Ping(p),
-                AxumMsg::Pong(p) => TungMsg::Pong(p),
-                AxumMsg::Close(_) => {
-                    let _ = up_tx.close().await;
-                    break;
+    let now_epoch_ms = || -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    };
+    let last_upstream_ms = Arc::new(AtomicU64::new(now_epoch_ms()));
+    let last_up_c2u = Arc::clone(&last_upstream_ms);
+    let last_up_u2c = Arc::clone(&last_upstream_ms);
+
+    let mut c2u = tokio::spawn(async move {
+        // Send a WebSocket Ping to upstream IINACT every 15s and tear down stale half-open sockets
+        // (e.g. after Wine/FFXIV restarts) if no upstream frame or Pong arrives for 35s.
+        let mut ping_tick = tokio::time::interval(Duration::from_secs(15));
+        ping_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        ping_tick.tick().await; // skip immediate first tick
+
+        loop {
+            tokio::select! {
+                _ = ping_tick.tick() => {
+                    let idle_ms = now_epoch_ms().saturating_sub(last_up_c2u.load(Ordering::Relaxed));
+                    if idle_ms > 35_000 {
+                        let _ = up_tx.close().await;
+                        break;
+                    }
+                    if up_tx.send(TungMsg::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
                 }
-            };
-            if up_tx.send(tung_msg).await.is_err() {
-                break;
+                maybe_msg = client_rx.next() => {
+                    let Some(Ok(msg)) = maybe_msg else { break };
+                    let tung_msg = match msg {
+                        AxumMsg::Text(t) => TungMsg::Text(t.to_string().into()),
+                        AxumMsg::Binary(b) => TungMsg::Binary(b),
+                        AxumMsg::Ping(p) => TungMsg::Ping(p),
+                        AxumMsg::Pong(p) => TungMsg::Pong(p),
+                        AxumMsg::Close(_) => {
+                            let _ = up_tx.close().await;
+                            break;
+                        }
+                    };
+                    if up_tx.send(tung_msg).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });
 
-    let u2c = tokio::spawn(async move {
+    let mut u2c = tokio::spawn(async move {
         let mut flush_tick = tokio::time::interval(Duration::from_millis(100));
         flush_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -435,6 +466,7 @@ async fn handle_proxy_socket(
                 m = up_rx.next() => m,
             };
             let Some(Ok(msg)) = msg_opt else { break };
+            last_up_u2c.store(now_epoch_ms(), Ordering::Relaxed);
             match msg {
                 TungMsg::Text(t) => {
                     let text: &str = t.as_ref();
@@ -512,8 +544,8 @@ async fn handle_proxy_socket(
     });
 
     tokio::select! {
-        _ = c2u => {},
-        _ = u2c => {},
+        _ = &mut c2u => { u2c.abort(); },
+        _ = &mut u2c => { c2u.abort(); },
     }
 
     state.active_clients.fetch_sub(1, Ordering::Relaxed);

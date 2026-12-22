@@ -15,7 +15,12 @@ final class ProxyManager {
     private var process: Process?
     private var builtInProxy: BuiltInProxy?
     private var directTapTask: URLSessionWebSocketTask?
+    private var directTapPingTimer: Timer?
     private var directTapEnabled = false
+    private var isStopping = false
+    private var lastUpstreamReachable = false
+    private var lastTrackSelfEnabled = true
+    private var lastTrackSelfPlayerId: String?
     private var pollTimer: Timer?
     private var pollInterval: TimeInterval = 2.0
     private var config: AppConfig
@@ -52,14 +57,19 @@ final class ProxyManager {
     /// Synchronizes local-player rotation filter (`track_self` + `player_id`) with both
     /// external Rust `aether-proxy` (`/config`) and in-process `BuiltInProxy`.
     func syncTrackSelf(enabled: Bool, playerId: String?) {
-        builtInProxy?.updateTrackSelf(enabled: enabled, playerId: playerId)
+        lastTrackSelfEnabled = enabled
+        if let pid = playerId, !pid.isEmpty {
+            lastTrackSelfPlayerId = pid
+        }
+        let effectivePid = playerId ?? lastTrackSelfPlayerId
+        builtInProxy?.updateTrackSelf(enabled: enabled, playerId: effectivePid)
         var comps = URLComponents()
         comps.scheme = "http"
         comps.host = "127.0.0.1"
         comps.port = config.proxyPort
         comps.path = "/config"
         var items = [URLQueryItem(name: "track_self", value: enabled ? "1" : "0")]
-        if let pid = playerId, !pid.isEmpty {
+        if let pid = effectivePid, !pid.isEmpty {
             items.append(URLQueryItem(name: "player_id", value: pid))
         }
         comps.queryItems = items
@@ -79,11 +89,23 @@ final class ProxyManager {
     func setDirectEngineTapEnabled(_ enabled: Bool) {
         directTapEnabled = enabled
         if !enabled {
+            directTapPingTimer?.invalidate()
+            directTapPingTimer = nil
             directTapTask?.cancel(with: .goingAway, reason: nil)
             directTapTask = nil
         } else if directTapTask == nil {
             connectDirectTap()
         }
+    }
+
+    private func reconnectDirectTap(reason: String) {
+        guard directTapEnabled else { return }
+        NSLog("AetherGlass: reconnecting direct engine tap (%@)", reason)
+        directTapPingTimer?.invalidate()
+        directTapPingTimer = nil
+        directTapTask?.cancel(with: .goingAway, reason: nil)
+        directTapTask = nil
+        connectDirectTap()
     }
 
     private func connectDirectTap() {
@@ -95,7 +117,28 @@ final class ProxyManager {
         task.send(.string(sub)) { _ in }
         let seedReq = #"{"call":"getCombatants","rseq":"aether-seed-combatants"}"#
         task.send(.string(seedReq)) { _ in }
+        syncTrackSelf(enabled: lastTrackSelfEnabled, playerId: lastTrackSelfPlayerId)
+        startDirectTapHeartbeat(for: task)
         receiveDirectTapLoop(task: task)
+    }
+
+    private func startDirectTapHeartbeat(for task: URLSessionWebSocketTask) {
+        directTapPingTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self, weak task] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let task, self.directTapTask === task else { return }
+                task.sendPing { [weak self, weak task] err in
+                    if err != nil {
+                        Task { @MainActor [weak self] in
+                            guard let self, let task, self.directTapTask === task else { return }
+                            self.reconnectDirectTap(reason: "WS ping failed")
+                        }
+                    }
+                }
+            }
+        }
+        timer.tolerance = 2.0
+        directTapPingTimer = timer
     }
 
     private func receiveDirectTapLoop(task: URLSessionWebSocketTask) {
@@ -151,14 +194,28 @@ final class ProxyManager {
         return nil
     }
 
+    /// Terminates any orphaned `aether-proxy` left behind by a prior crash/pkill so port 10502 is cleanly reclaimed.
+    private func reapStaleProxyProcesses() {
+        let reaper = Process()
+        reaper.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        reaper.arguments = ["-x", "aether-proxy"]
+        reaper.standardOutput = FileHandle.nullDevice
+        reaper.standardError = FileHandle.nullDevice
+        try? reaper.run()
+        reaper.waitUntilExit()
+    }
+
     func start() {
         guard process == nil && builtInProxy == nil else { return }
+        isStopping = false
         if let binaryURL = resolveProxyBinary() {
+            reapStaleProxyProcesses()
             let proc = Process()
             proc.executableURL = binaryURL
             var args = [
                 "--listen", "127.0.0.1:\(config.proxyPort)",
                 "--upstream", config.upstreamWS,
+                "--parent-pid", "\(ProcessInfo.processInfo.processIdentifier)",
             ]
             if let staticDir = config.staticCactbotDir, !staticDir.isEmpty {
                 args.append(contentsOf: ["--static-dir", staticDir])
@@ -166,6 +223,22 @@ final class ProxyManager {
             proc.arguments = args
             proc.standardOutput = FileHandle.nullDevice
             proc.standardError = FileHandle.standardError
+            proc.terminationHandler = { [weak self] terminated in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.isStopping, self.process === terminated else { return }
+                    NSLog("AetherGlass: aether-proxy exited unexpectedly (status %d); restarting in 1.5s", terminated.terminationStatus)
+                    self.process = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        Task { @MainActor [weak self] in
+                            guard let self, !self.isStopping else { return }
+                            self.start()
+                            if self.directTapEnabled {
+                                self.reconnectDirectTap(reason: "proxy restarted")
+                            }
+                        }
+                    }
+                }
+            }
 
             do {
                 try proc.run()
@@ -207,6 +280,7 @@ final class ProxyManager {
     }
 
     func stop() {
+        isStopping = true
         setDirectEngineTapEnabled(false)
         pollTimer?.invalidate()
         pollTimer = nil
@@ -240,8 +314,19 @@ final class ProxyManager {
         do {
             let (data, _) = try await URLSession.shared.data(for: req)
             let stats = try JSONDecoder().decode(ProxyStats.self, from: data)
+            let wasReachable = lastUpstreamReachable
+            lastUpstreamReachable = stats.upstream_reachable
+            // Auto-heal after FFXIV/IINACT restarts or silent WS drop:
+            // 1) Upstream just transitioned unreachable -> reachable, OR
+            // 2) Upstream is reachable while our direct tap shows 0 active proxy clients.
+            if directTapEnabled && stats.upstream_reachable {
+                if !wasReachable || stats.active_clients == 0 {
+                    reconnectDirectTap(reason: !wasReachable ? "IINACT came online" : "0 active proxy clients")
+                }
+            }
             onStatsUpdate?(stats)
         } catch {
+            lastUpstreamReachable = false
             onStatsUpdate?(nil)
         }
     }
