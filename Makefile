@@ -1,6 +1,8 @@
 .PHONY: all proxy ir test app dmg install clean
 
 CARGO ?= cargo
+CODESIGN_IDENTITY ?= -
+ENTITLEMENTS := macos/AetherGlass.entitlements
 APP_BUNDLE := build/AetherGlass.app
 APP_BIN := $(APP_BUNDLE)/Contents/MacOS/AetherGlass
 PROXY_BIN := proxy/target/release/aether-proxy
@@ -46,7 +48,14 @@ app: $(SWIFT_SOURCES) macos/Info.plist
 		cp scripts/compile_cactbot_ir.py $(APP_BUNDLE)/Contents/Resources/compile_cactbot_ir.py; \
 	fi
 	cp macos/Info.plist $(APP_BUNDLE)/Contents/Info.plist
-	codesign --force --deep --sign - $(APP_BUNDLE)
+	@if [ "$(CODESIGN_IDENTITY)" = "-" ]; then \
+		codesign --force --deep --sign - $(APP_BUNDLE); \
+	else \
+		if [ -f $(APP_BUNDLE)/Contents/MacOS/aether-proxy ]; then \
+			codesign --force --options runtime --timestamp --sign "$(CODESIGN_IDENTITY)" $(APP_BUNDLE)/Contents/MacOS/aether-proxy; \
+		fi; \
+		codesign --force --options runtime --timestamp --entitlements $(ENTITLEMENTS) --sign "$(CODESIGN_IDENTITY)" $(APP_BUNDLE); \
+	fi
 
 # Build drag-to-Applications macOS DMG installer
 dmg: app
@@ -56,6 +65,9 @@ dmg: app
 	ln -s /Applications build/dmg-stage/Applications
 	hdiutil create -volname "AetherGlass" -srcfolder build/dmg-stage -ov -format UDZO $(DMG_OUT)
 	rm -rf build/dmg-stage
+	@if [ "$(CODESIGN_IDENTITY)" != "-" ]; then \
+		codesign --force --timestamp --sign "$(CODESIGN_IDENTITY)" $(DMG_OUT); \
+	fi
 
 $(PROXY_BIN):
 	$(MAKE) proxy
