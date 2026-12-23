@@ -113,11 +113,20 @@ jobs:
           if [[ "${GITHUB_REF}" =~ ^refs/tags/v(.+)$ ]]; then
             VER="${BASH_REMATCH[1]}"
           fi
+          rm -rf inno-stage
+          mkdir -p inno-stage/windows
+          cp LICENSE inno-stage/LICENSE
+          cp -R dist inno-stage/dist
+          cp windows/installer.iss inno-stage/windows/installer.iss
+          cp -R windows/assets inno-stage/windows/assets
+          chmod -R a+rX inno-stage
+          chmod 777 inno-stage
           docker run --rm -i \
-            -v "$PWD:/work" \
-            -w /work \
+            -v "$PWD/inno-stage:/work" \
             amake/innosetup:innosetup6 \
-            "/DAppVersion=${VER}" "windows/installer.iss"
+            "/DAppVersion=${VER}" 'windows\installer.iss'
+          mv inno-stage/AetherGlass-Windows-x64-Setup.exe AetherGlass-Windows-x64-Setup.exe
+          rm -rf inno-stage
           ls -lh AetherGlass-Windows-x64-Setup.exe
 
       - name: Upload Windows Release Artifacts
