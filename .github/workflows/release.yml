@@ -1,11 +1,11 @@
 name: Build & Release Installers (macOS + Windows)
 
+# Security: never trigger on `pull_request` — this is a public repo using self-hosted runners.
+# Only trusted maintainer pushes (`main`, `v*` tags) and manual `workflow_dispatch` may run.
 on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,19 +14,20 @@ permissions:
 jobs:
   build-macos:
     name: macOS arm64 (.dmg)
-    runs-on: macos-15
+    if: github.repository == 'esperie-enterprise/aether-glass' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64, rust-heavy]
     steps:
       - name: Checkout aether-glass
         uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            proxy -> target
+      - name: Configure toolchain PATH
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          rustc --version
+          cargo --version
+          swiftc --version
 
       - name: Run Rust core tests (default + boa JS)
         run: |
@@ -38,15 +39,18 @@ jobs:
 
       - name: Compile 425+ zone split IR (upstream cactbot + bundled cactbot-user)
         run: |
+          rm -rf cactbot_upstream resources/ir
           git clone --depth 1 https://github.com/OverlayPlugin/cactbot.git cactbot_upstream
           python3 scripts/compile_cactbot_ir.py \
             --cactbot-dir cactbot_upstream \
             --bundled-user-dir cactbot-user/raidboss \
             --user-dir /nonexistent \
             --split-dir resources/ir
+          rm -rf cactbot_upstream
 
       - name: Build AetherGlass.app and drag-to-Applications DMG
         run: |
+          rm -rf build
           make dmg
           codesign --verify --deep --strict build/AetherGlass.app
           ls -lh build/AetherGlass-macOS-arm64.dmg
@@ -59,72 +63,62 @@ jobs:
 
   build-windows:
     name: Windows x64 (.exe Setup + .zip)
-    runs-on: windows-latest
+    if: github.repository == 'esperie-enterprise/aether-glass' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, Linux, X64, rust-heavy]
     steps:
       - name: Checkout aether-glass
         uses: actions/checkout@v4
 
-      - name: Install Rust stable (MSVC)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            proxy -> target
-            windows -> target
+      - name: Configure Rust + MinGW cross-compilation toolchain
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add x86_64-pc-windows-gnu
+          rustc --version
+          cargo --version
+          x86_64-w64-mingw32-gcc --version | head -n 1
 
       - name: Run shared core & JS engine unit tests
         run: cargo test --manifest-path proxy/Cargo.toml --features js
 
-      - name: Build release AetherGlass.exe (x86_64-pc-windows-msvc)
-        run: cargo build --release --manifest-path windows/Cargo.toml
+      - name: Cross-compile release AetherGlass.exe (x86_64-pc-windows-gnu)
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu --manifest-path windows/Cargo.toml
+          file windows/target/x86_64-pc-windows-gnu/release/AetherGlass.exe
+          ls -lh windows/target/x86_64-pc-windows-gnu/release/AetherGlass.exe
 
       - name: Compile 425+ zone split IR (upstream cactbot + bundled cactbot-user)
-        shell: pwsh
         run: |
+          rm -rf cactbot_upstream dist AetherGlass-Windows-x64.zip AetherGlass-Windows-x64-Setup.exe
           git clone --depth 1 https://github.com/OverlayPlugin/cactbot.git cactbot_upstream
-          python scripts/compile_cactbot_ir.py `
-            --cactbot-dir cactbot_upstream `
-            --bundled-user-dir cactbot-user/raidboss `
-            --user-dir _nonexistent `
+          python3 scripts/compile_cactbot_ir.py \
+            --cactbot-dir cactbot_upstream \
+            --bundled-user-dir cactbot-user/raidboss \
+            --user-dir /nonexistent \
             --split-dir dist/ir
+          rm -rf cactbot_upstream
 
       - name: Package portable AetherGlass-Windows-x64.zip
-        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item windows/target/release/AetherGlass.exe dist/AetherGlass.exe
-          Copy-Item windows/README.md dist/WINDOWS_SETUP.md
-          Copy-Item -Recurse cactbot-user dist/cactbot-user
-          Compress-Archive -Path dist/* -DestinationPath AetherGlass-Windows-x64.zip -Force
-          Get-Item AetherGlass-Windows-x64.zip | Format-Table Name, Length
+          mkdir -p dist
+          cp windows/target/x86_64-pc-windows-gnu/release/AetherGlass.exe dist/AetherGlass.exe
+          cp windows/README.md dist/WINDOWS_SETUP.md
+          cp -R cactbot-user dist/cactbot-user
+          (cd dist && zip -rq ../AetherGlass-Windows-x64.zip .)
+          ls -lh AetherGlass-Windows-x64.zip
 
-      - name: Build Windows Setup Wizard (Inno Setup)
-        shell: pwsh
+      - name: Build Windows Setup Wizard (Inno Setup via Docker)
         run: |
-          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-          if (-not $iscc) {
-            $candidates = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
-            )
-            foreach ($c in $candidates) {
-              if (Test-Path $c) { $iscc = $c; break }
-            }
-          } else {
-            $iscc = $iscc.Source
-          }
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
-          $ver = "0.0.0"
-          if ($env:GITHUB_REF -match "^refs/tags/v(.+)$") {
-            $ver = $Matches[1]
-          }
-          & $iscc "/DAppVersion=$ver" "windows\installer.iss"
-          Get-Item AetherGlass-Windows-x64-Setup.exe | Format-Table Name, Length
+          VER="0.0.0"
+          if [[ "${GITHUB_REF}" =~ ^refs/tags/v(.+)$ ]]; then
+            VER="${BASH_REMATCH[1]}"
+          fi
+          docker run --rm -i \
+            -v "$PWD:/work" \
+            -w /work \
+            amake/innosetup:innosetup6 \
+            "/DAppVersion=${VER}" "windows/installer.iss"
+          ls -lh AetherGlass-Windows-x64-Setup.exe
 
       - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v4
@@ -136,14 +130,17 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release & Update Package Manifests
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'esperie-enterprise/aether-glass' && startsWith(github.ref, 'refs/tags/v')
     needs: [build-macos, build-windows]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, kailash-linux]
     steps:
       - name: Checkout main for package manifest updates
         uses: actions/checkout@v4
         with:
           ref: main
+
+      - name: Clean previous release staging directory
+        run: rm -rf release-assets && mkdir -p release-assets
 
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
@@ -195,7 +192,7 @@ jobs:
           ### Highlights
           - **macOS & Windows Zero-CEF Native Overlays** — Raidboss HUD + 24-Player Alliance DPS Meter + Native OS TTS + Synthesized PCM Chimes
           - **Zero-Regex O(1) Rust Pre-Filter Proxy** — Drops up to **94.7%** of combat log noise while preserving **100.0%** of boss mechanics
-          - **425 Pre-Compiled FFXIV Zones (ARR → Dawntrail 7.5)** — 9,000+ triggers with strategy-augmented callouts across every expansion
+          - **429 Pre-Compiled FFXIV Zones (ARR → Dawntrail 7.5)** — 13,000+ triggers with strategy-augmented callouts across every expansion
           - **Custom Crystal Aetheryte Icon** — macOS \`.icns\` + menu bar crystal + Windows \`.ico\` + System Tray icon
 
           Verify downloads with \`SHA256SUMS.txt\`." || \

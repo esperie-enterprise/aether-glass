@@ -33,7 +33,15 @@ Outputs:
 - `build/AetherGlass.app/Contents/Resources/AetherGlass.icns` (crystal app icon)
 - `build/AetherGlass.app/Contents/Resources/ir/` & `cactbot-user/` & `compile_cactbot_ir.py`
 - `build/AetherGlass.app/Contents/Info.plist`
-- Ad-hoc code signature (`codesign --force --deep --sign - build/AetherGlass.app`)
+- Ad-hoc code signature by default (`CODESIGN_IDENTITY=-`), or Apple Developer ID hardened-runtime inside-out signing when `CODESIGN_IDENTITY` is passed (`macos/AetherGlass.entitlements`)
+
+### 1.3 CI & Release Runner Policy (`.github/workflows/release.yml`)
+- **Self-hosted runners only:** All CI and release jobs run strictly on self-hosted runners (never GitHub-hosted `ubuntu-latest` / `macos-*` / `windows-*`):
+  - `build-macos`: `[self-hosted, macOS, ARM64, rust-heavy]`
+  - `build-windows`: `[self-hosted, Linux, X64, rust-heavy]` (cross-compiles `x86_64-pc-windows-gnu` + builds `AetherGlass-Windows-x64-Setup.exe` via `amake/innosetup:innosetup6` Docker image)
+  - `publish-release`: `[self-hosted, Linux, X64, kailash-linux]`
+  - CodeQL default setup: `runner_type: labeled` (`kailash-linux`)
+- **Public-repo self-hosted runner protection:** `release.yml` omits `pull_request` triggers (runs only on `push` to `main`/`v*` and `workflow_dispatch`), `main` requires PR + approving review (admins may bypass), `refs/tags/v*` is protected by an admin-only tag ruleset, and Actions fork-PR approval is set to `all_external_contributors`.
 
 ---
 

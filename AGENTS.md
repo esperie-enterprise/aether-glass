@@ -12,6 +12,7 @@
 - **Sanctioned integration only:** Integrate strictly via OverlayPlugin / IINACT WebSocket endpoints (`ws://127.0.0.1:10501/ws`).
 - **Hard boundary:** Never disassemble, reverse-engineer, inject into, or patch `ffxiv_dx11.exe` or bypass game/platform protections.
 - **Public open-source hygiene:** Never commit personal names, local absolute paths (e.g., `/Users/<name>/...`), internal hostnames, or credentials anywhere in the repository.
+- **Self-hosted CI runners only:** Never use GitHub-hosted runners (`ubuntu-latest`, `macos-*`, `windows-*`) in `.github/workflows/*.yml` or CodeQL settings. Always target `[self-hosted, macOS, ARM64, rust-heavy]` / `[self-hosted, Linux, X64, rust-heavy]` / `[self-hosted, Linux, X64, kailash-linux]`, and **never** add `pull_request` triggers to self-hosted workflows on this public repository (keep `main` branch protection, `v*` tag ruleset, and `all_external_contributors` fork-PR approval active).
 
 ---
 
