@@ -1,6 +1,6 @@
 [package]
 name = "aether-proxy"
-version = "0.7.0"
+version = "1.5.0"
 edition = "2021"
 description = "Zero-regex FFXIV OverlayPlugin WebSocket pre-filter proxy and native trigger/DPS engine for AetherGlass"
 

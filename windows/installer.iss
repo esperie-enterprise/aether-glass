@@ -2,7 +2,7 @@
 ; Installs per-user into %LOCALAPPDATA%\AetherGlass with zero UAC elevation required.
 
 #ifndef AppVersion
-  #define AppVersion "0.7.4"
+  #define AppVersion "1.5.0"
 #endif
 
 [Setup]
