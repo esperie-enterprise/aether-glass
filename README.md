@@ -324,7 +324,7 @@ Every architecture decision, wire protocol invariant, filter rule, and platform 
 
 | Spec | Scope | Status |
 | :--- | :--- | :--- |
-| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.4.2`) | Active |
+| [INDEX.md](specs/INDEX.md) | Master spec catalog, reading order, and release milestone ledger (`v0.1.0` → `v1.5.0`) | Active |
 | [01-architecture.md](specs/01-architecture.md) | Topology, process supervision, memory/latency budgets | Implemented |
 | [02-wire-protocol-and-filter.md](specs/02-wire-protocol-and-filter.md) | OverlayPlugin WS protocol, `O(1)` filter rules, real-log benchmarks | Implemented |
 | [03-macos-overlay-host.md](specs/03-macos-overlay-host.md) | macOS AppKit host, Control Panel, `AVSpeech` TTS, `⌃⌥⌘L` hotkey | Implemented |

@@ -19,8 +19,19 @@ pub struct WinConfig {
     #[serde(default = "default_true")]
     pub native_chimes: bool,
 
+    // Control Panel window persistence
+    #[serde(default = "default_true")]
+    pub control_panel_visible: bool,
+    #[serde(default = "default_cp_x")]
+    pub control_panel_x: i32,
+    #[serde(default = "default_cp_y")]
+    pub control_panel_y: i32,
+
+    // Raidboss HUD + Boss Castbar
     #[serde(default = "default_true")]
     pub hud_enabled: bool,
+    #[serde(default = "default_true")]
+    pub boss_castbar_enabled: bool,
     #[serde(default = "default_hud_x")]
     pub hud_x: i32,
     #[serde(default = "default_hud_y")]
@@ -32,6 +43,7 @@ pub struct WinConfig {
     #[serde(default = "default_hud_opacity")]
     pub hud_opacity: f32,
 
+    // Native 24-Man DPS Meter
     #[serde(default = "default_true")]
     pub dps_enabled: bool,
     #[serde(default)]
@@ -48,6 +60,38 @@ pub struct WinConfig {
     pub dps_height: i32,
     #[serde(default = "default_dps_opacity")]
     pub dps_opacity: f32,
+
+    // Native Combat Suite (Mits, 2m Burst, Esuna/Rez, Stance Watchdog, Death Recap & Oopsy)
+    #[serde(default = "default_true")]
+    pub raid_suite_enabled: bool,
+    #[serde(default = "default_true")]
+    pub stance_watchdog_enabled: bool,
+    #[serde(default = "default_true")]
+    pub esuna_tts_hint_enabled: bool,
+    #[serde(default = "default_rs_x")]
+    pub raid_suite_x: i32,
+    #[serde(default = "default_rs_y")]
+    pub raid_suite_y: i32,
+    #[serde(default = "default_rs_w")]
+    pub raid_suite_width: i32,
+    #[serde(default = "default_rs_h")]
+    pub raid_suite_height: i32,
+    #[serde(default = "default_rs_opacity")]
+    pub raid_suite_opacity: f32,
+
+    // Native 21-Job Rotation Coach
+    #[serde(default = "default_true")]
+    pub rotation_coach_enabled: bool,
+    #[serde(default = "default_rc_x")]
+    pub rotation_coach_x: i32,
+    #[serde(default = "default_rc_y")]
+    pub rotation_coach_y: i32,
+    #[serde(default = "default_rc_w")]
+    pub rotation_coach_width: i32,
+    #[serde(default = "default_rc_h")]
+    pub rotation_coach_height: i32,
+    #[serde(default = "default_rc_opacity")]
+    pub rotation_coach_opacity: f32,
 }
 
 fn default_upstream() -> String {
@@ -65,6 +109,12 @@ fn default_tts_rate() -> i32 {
 fn default_tts_volume() -> u16 {
     100
 }
+fn default_cp_x() -> i32 {
+    120
+}
+fn default_cp_y() -> i32 {
+    100
+}
 fn default_hud_x() -> i32 {
     700
 }
@@ -72,10 +122,10 @@ fn default_hud_y() -> i32 {
     120
 }
 fn default_hud_w() -> i32 {
-    520
+    540
 }
 fn default_hud_h() -> i32 {
-    340
+    380
 }
 fn default_hud_opacity() -> f32 {
     0.96
@@ -95,6 +145,36 @@ fn default_dps_h() -> i32 {
 fn default_dps_opacity() -> f32 {
     0.94
 }
+fn default_rs_x() -> i32 {
+    40
+}
+fn default_rs_y() -> i32 {
+    320
+}
+fn default_rs_w() -> i32 {
+    360
+}
+fn default_rs_h() -> i32 {
+    240
+}
+fn default_rs_opacity() -> f32 {
+    0.94
+}
+fn default_rc_x() -> i32 {
+    1280
+}
+fn default_rc_y() -> i32 {
+    600
+}
+fn default_rc_w() -> i32 {
+    380
+}
+fn default_rc_h() -> i32 {
+    250
+}
+fn default_rc_opacity() -> f32 {
+    0.94
+}
 
 impl Default for WinConfig {
     fn default() -> Self {
@@ -106,7 +186,11 @@ impl Default for WinConfig {
             tts_rate: default_tts_rate(),
             tts_volume: default_tts_volume(),
             native_chimes: true,
+            control_panel_visible: true,
+            control_panel_x: default_cp_x(),
+            control_panel_y: default_cp_y(),
             hud_enabled: true,
+            boss_castbar_enabled: true,
             hud_x: default_hud_x(),
             hud_y: default_hud_y(),
             hud_width: default_hud_w(),
@@ -120,6 +204,20 @@ impl Default for WinConfig {
             dps_width: default_dps_w(),
             dps_height: default_dps_h(),
             dps_opacity: default_dps_opacity(),
+            raid_suite_enabled: true,
+            stance_watchdog_enabled: true,
+            esuna_tts_hint_enabled: true,
+            raid_suite_x: default_rs_x(),
+            raid_suite_y: default_rs_y(),
+            raid_suite_width: default_rs_w(),
+            raid_suite_height: default_rs_h(),
+            raid_suite_opacity: default_rs_opacity(),
+            rotation_coach_enabled: true,
+            rotation_coach_x: default_rc_x(),
+            rotation_coach_y: default_rc_y(),
+            rotation_coach_width: default_rc_w(),
+            rotation_coach_height: default_rc_h(),
+            rotation_coach_opacity: default_rc_opacity(),
         }
     }
 }
