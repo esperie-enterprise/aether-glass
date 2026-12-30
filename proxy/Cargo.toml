@@ -1,8 +1,8 @@
 [package]
 name = "aether-proxy"
-version = "1.6.0"
+version = "1.6.1"
 edition = "2021"
-description = "Zero-regex FFXIV OverlayPlugin WebSocket pre-filter proxy and native trigger/DPS engine for AetherGlass"
+description = "Zero-regex FFXIV OverlayPlugin WebSocket pre-filter proxy, native trigger/DPS engine, and Raphael-backed crafting planner for AetherGlass"
 
 [lib]
 name = "aether_proxy"
@@ -21,16 +21,31 @@ js = ["dep:boa_engine"]
 axum = { version = "0.8", features = ["ws"] }
 boa_engine = { version = "0.20", optional = true }
 futures-util = "0.3"
+raphael-data = { git = "https://github.com/KonaeAkira/raphael-rs", rev = "9311b0d262259bd8db727fbec2dfd08ff453b87b", features = ["serde"] }
+raphael-sim = { git = "https://github.com/KonaeAkira/raphael-rs", rev = "9311b0d262259bd8db727fbec2dfd08ff453b87b", features = ["serde"] }
+raphael-solver = { git = "https://github.com/KonaeAkira/raphael-rs", rev = "9311b0d262259bd8db727fbec2dfd08ff453b87b", features = ["serde"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 tokio-tungstenite = "0.26"
 tower-http = { version = "0.6", features = ["fs", "cors"] }
+
+[profile.dev.package.raphael-sim]
+opt-level = 3
+
+[profile.dev.package.raphael-solver]
+opt-level = 3
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
 opt-level = "s"
+
+[profile.release.package.raphael-sim]
+opt-level = 3
+
+[profile.release.package.raphael-solver]
+opt-level = 3

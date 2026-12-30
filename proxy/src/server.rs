@@ -5,6 +5,7 @@ use axum::{
         ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade},
         Query, State,
     },
+    http::{HeaderMap, StatusCode as AxumStatusCode},
     response::{IntoResponse, Json},
     routing::{get, post},
     Router,
@@ -183,14 +184,18 @@ pub fn load_default_engine() -> AetherEngine {
 }
 
 pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
+    let craft_routes = Router::new()
+        .route("/craft/presets", get(craft_presets_handler))
+        .route("/craft/search", get(craft_search_handler))
+        .route("/craft/consumables", get(craft_consumables_handler))
+        .route("/craft/solve", post(craft_solve_handler))
+        .route("/craft/simulate", post(craft_simulate_handler));
+
     #[allow(unused_mut)]
     let mut app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/stats", get(stats_handler))
         .route("/config", get(config_handler).post(config_handler))
-        .route("/craft/presets", get(craft_presets_handler))
-        .route("/craft/solve", post(craft_solve_handler))
-        .route("/craft/step", post(craft_step_handler))
         .route("/ws", get(ws_filtered_handler))
         .route("/ws/raw", get(ws_raw_handler))
         .route("/hud", get(ws_hud_handler))
@@ -202,7 +207,10 @@ pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router
         app = app.route("/remote/{*rest}", get(remote_proxy_handler));
     }
 
-    let mut app = app.layer(CorsLayer::permissive()).with_state(state);
+    let mut app = app
+        .layer(CorsLayer::permissive())
+        .merge(craft_routes)
+        .with_state(state);
 
     if let Some(dir) = static_dir {
         if dir.is_dir() {
@@ -217,66 +225,102 @@ async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<StatsResponse
     Json(state.stats())
 }
 
-async fn craft_presets_handler() -> Json<Vec<crate::crafting::CraftPreset>> {
-    Json(crate::crafting::recipe_presets())
+static CRAFT_SOLVE_SEMAPHORE: std::sync::OnceLock<tokio::sync::Semaphore> =
+    std::sync::OnceLock::new();
+
+fn craft_semaphore() -> &'static tokio::sync::Semaphore {
+    CRAFT_SOLVE_SEMAPHORE.get_or_init(|| tokio::sync::Semaphore::new(2))
+}
+
+/// Rejects cross-origin browser requests from non-loopback websites on `/craft/*`.
+fn verify_loopback_origin(headers: &HeaderMap) -> Result<(), (AxumStatusCode, Json<serde_json::Value>)> {
+    if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
+        let lower = origin.to_ascii_lowercase();
+        let allowed = lower.starts_with("http://127.0.0.1")
+            || lower.starts_with("http://localhost")
+            || lower.starts_with("http://[::1]");
+        if !allowed {
+            return Err((
+                AxumStatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "ok": false, "error": "Cross-origin access forbidden on /craft/*" })),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+struct CraftSearchQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn craft_presets_handler(
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::crafting::RecipeSummary>>, (AxumStatusCode, Json<serde_json::Value>)> {
+    verify_loopback_origin(&headers)?;
+    Ok(Json(crate::crafting::curated_presets()))
+}
+
+async fn craft_search_handler(
+    headers: HeaderMap,
+    Query(q): Query<CraftSearchQuery>,
+) -> Result<Json<Vec<crate::crafting::RecipeSummary>>, (AxumStatusCode, Json<serde_json::Value>)> {
+    verify_loopback_origin(&headers)?;
+    let query_str = q.q.unwrap_or_default();
+    let limit = q.limit.unwrap_or(25).clamp(1, 50);
+    Ok(Json(crate::crafting::search_recipes(&query_str, limit)))
+}
+
+async fn craft_consumables_handler(
+    headers: HeaderMap,
+) -> Result<Json<crate::crafting::ConsumablesCatalog>, (AxumStatusCode, Json<serde_json::Value>)> {
+    verify_loopback_origin(&headers)?;
+    Ok(Json(crate::crafting::list_consumables()))
 }
 
 async fn craft_solve_handler(
+    headers: HeaderMap,
     Json(req): Json<crate::crafting::SolveRequest>,
-) -> Json<crate::crafting::SolveResult> {
-    let res = tokio::task::spawn_blocking(move || {
-        crate::crafting::solve_craft(&req.stats, &req.recipe, req.state, req.condition)
-    })
-    .await
-    .expect("craft solver task");
-    Json(res)
+) -> Result<Json<crate::crafting::SolveResponse>, (AxumStatusCode, Json<serde_json::Value>)> {
+    verify_loopback_origin(&headers)?;
+    let Ok(_permit) = craft_semaphore().try_acquire() else {
+        return Err((
+            AxumStatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "ok": false, "error": "Crafting solver busy (max 2 concurrent solves)." })),
+        ));
+    };
+    let joined = tokio::task::spawn_blocking(move || crate::crafting::solve_optimal_macro(&req)).await;
+    match joined {
+        Ok(Ok(res)) => Ok(Json(res)),
+        Ok(Err(msg)) => Err((
+            AxumStatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": msg })),
+        )),
+        Err(e) => Err((
+            AxumStatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("Solver task failed: {e}") })),
+        )),
+    }
 }
 
-async fn craft_step_handler(
-    Json(req): Json<crate::crafting::StepRequest>,
-) -> Json<crate::crafting::StepResponse> {
-    let resp = tokio::task::spawn_blocking(move || {
-        let bp = req.recipe.base_progress(&req.stats);
-        let bq = req.recipe.base_quality(&req.stats);
-        match req
-            .state
-            .apply(req.action, req.condition, &req.stats, &req.recipe, bp, bq)
-        {
-            Some(next_state) => {
-                let hq = crate::crafting::hq_chance_pct(next_state.quality, req.recipe.quality);
-                let advice = crate::crafting::solve_craft(
-                    &req.stats,
-                    &req.recipe,
-                    Some(next_state.clone()),
-                    req.next_condition,
-                );
-                crate::crafting::StepResponse {
-                    ok: true,
-                    state: next_state,
-                    hq_chance: hq,
-                    advice,
-                }
-            }
-            None => {
-                let hq = crate::crafting::hq_chance_pct(req.state.quality, req.recipe.quality);
-                let advice = crate::crafting::solve_craft(
-                    &req.stats,
-                    &req.recipe,
-                    Some(req.state.clone()),
-                    req.condition,
-                );
-                crate::crafting::StepResponse {
-                    ok: false,
-                    state: req.state,
-                    hq_chance: hq,
-                    advice,
-                }
-            }
-        }
-    })
-    .await
-    .expect("craft step task");
-    Json(resp)
+async fn craft_simulate_handler(
+    headers: HeaderMap,
+    Json(req): Json<crate::crafting::SimulateRequest>,
+) -> Result<Json<crate::crafting::SimulateResponse>, (AxumStatusCode, Json<serde_json::Value>)> {
+    verify_loopback_origin(&headers)?;
+    let joined = tokio::task::spawn_blocking(move || crate::crafting::simulate_history(&req)).await;
+    match joined {
+        Ok(Ok(res)) => Ok(Json(res)),
+        Ok(Err(msg)) => Err((
+            AxumStatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": msg })),
+        )),
+        Err(e) => Err((
+            AxumStatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("Simulation task failed: {e}") })),
+        )),
+    }
 }
 
 #[derive(Debug, Deserialize)]

@@ -23,6 +23,7 @@
 ```text
 aether-glass/
 ├── AGENTS.md                        # You are here — topology, ontology, taxonomy & invariants
+├── NOTICE                           # Third-party attributions (Apache-2.0 raphael-rs, cactbot, Teamcraft)
 ├── Makefile                         # Local build/test/install/DMG orchestration (macOS + Rust proxy)
 ├── README.md                        # Public showcase, benchmarks, install & architecture docs
 ├── specs/                           # Authoritative design & contract specifications
@@ -34,17 +35,21 @@ aether-glass/
 │   ├── 04-build-test-and-ops.md     # Toolchains, Makefile, verification & release ops
 │   ├── 05-roadmap-phase2-and-beyond.md # Phase history & explicit non-goals
 │   ├── 06-phase3-engine-and-hud.md  # Split IR schema, compiler, Swift/Rust engine & HUD
-│   └── 07-windows-host.md           # Pure-Rust Win32 x64 host & Inno Setup spec
+│   ├── 07-windows-host.md           # Pure-Rust Win32 x64 host & Inno Setup spec
+│   ├── 08-combat-suite.md           # Native Combat Suite (Castbar, Raid Suite, Death Recap, Oopsy)
+│   ├── 09-rotation-coach.md         # Native 21-Job Rotation Coach & Opener Drill
+│   └── 10-crafting-coach.md         # Optimal Crafting Planner & Macro Generator (raphael-rs)
 ├── proxy/                           # Shared Rust library + standalone `aether-proxy` binary
 │   ├── Cargo.toml                   # Features: default (proxy+native) & `js` (embedded boa_engine)
 │   └── src/
 │       ├── main.rs                  # Standalone proxy CLI (`--listen`, `--upstream`, `--cactbot-dir`)
-│       ├── lib.rs                   # Exports `filter`, `server`, `engine`, `dps`, `js_runner`
+│       ├── lib.rs                   # Exports `filter`, `server`, `engine`, `dps`, `js_runner`, `crafting`
 │       ├── filter.rs                # O(1) zero-regex LogLine pre-filter (MUST match BuiltInProxy.swift)
-│       ├── server.rs                # Axum WS proxy (`/ws`, `/ws/raw`, `/hud`, `/health`, `/stats`, `/cactbot/*`)
+│       ├── server.rs                # Axum WS proxy (`/ws`, `/ws/raw`, `/hud`, `/health`, `/stats`, `/cactbot/*`, `/craft/*`)
 │       ├── engine.rs                # Native Rust trigger/timeline engine (`AetherEngine`)
 │       ├── js_runner.rs             # Embedded pure-Rust `boa_engine` JS runner (`--features js`)
-│       └── dps.rs                   # OverlayPlugin `CombatData` parser & 24-man DPS/HPS/DH% tracker
+│       ├── dps.rs                   # OverlayPlugin `CombatData` parser & 24-man DPS/HPS/DH% tracker
+│       └── crafting.rs              # Optimal Crafting Planner & Manual Simulator (Apache-2.0 raphael-rs)
 ├── macos/                           # Native macOS AppKit + CoreAnimation + JavaScriptCore host
 │   ├── Info.plist                   # Bundle metadata & ATS localhost exceptions
 │   ├── Resources/AetherGlass.icns   # Crystal app icon
@@ -57,6 +62,7 @@ aether-glass/
 │       ├── JSCTriggerRunner.swift   # Apple JavaScriptCore runner & runtime shim (MUST match js_runner.rs)
 │       ├── NativeHUDWindow.swift    # Zero-WebKit CoreAnimation click-through alert & timeline HUD
 │       ├── NativeDPSWindow.swift    # Zero-WebKit native 24-man party/alliance DPS meter
+│       ├── NativeCraftingCoachWindow.swift # Native Crafting Planner, Macro Generator & Manual Simulator
 │       ├── OverlayWindow.swift      # Optional WKWebView host (Hybrid / Legacy modes)
 │       ├── TTSManager.swift         # Native macOS `AVSpeechSynthesizer` TTS bridge
 │       ├── SoundManager.swift       # Synthesized Alarm/Alert/Info audio chimes

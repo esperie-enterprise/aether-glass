@@ -364,10 +364,10 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
 
         coachRow.addArrangedSubview(makeSpacer())
 
-        let craftBtn = NSButton(title: "Crafting Coach", target: self, action: #selector(handleOpenCraftingCoach))
+        let craftBtn = NSButton(title: "Crafting Planner", target: self, action: #selector(handleOpenCraftingCoach))
         craftBtn.bezelStyle = .rounded
         craftBtn.controlSize = .small
-        craftBtn.toolTip = "Open Dawntrail 7.x Intelligent Crafting Solver & Live Intervention Coach"
+        craftBtn.toolTip = "Open Optimal Crafting Planner, Macro Generator & Manual Step Simulator (raphael-rs)"
         craftBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
         coachRow.addArrangedSubview(craftBtn)
 
@@ -1467,7 +1467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coachReportItem.target = self
         menu.addItem(coachReportItem)
 
-        let craftItem = NSMenuItem(title: "Crafting Coach & Macro Solver...", action: #selector(openCraftingCoachMenuAction), keyEquivalent: "")
+        let craftItem = NSMenuItem(title: "Crafting Planner & Macro Generator...", action: #selector(openCraftingCoachMenuAction), keyEquivalent: "")
         craftItem.target = self
         menu.addItem(craftItem)
         menu.addItem(.separator())

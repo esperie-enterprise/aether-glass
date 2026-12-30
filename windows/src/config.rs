@@ -195,13 +195,13 @@ fn default_crafter_level() -> u8 {
     100
 }
 fn default_craftsmanship() -> u32 {
-    5300
+    5400
 }
 fn default_control() -> u32 {
-    4950
+    5100
 }
 fn default_cp() -> u16 {
-    690
+    710
 }
 
 impl Default for WinConfig {

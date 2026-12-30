@@ -1,113 +1,63 @@
-# 10 — Native Intelligent Crafting Solver & Live Intervention Coach
+# 10 — Optimal Crafting Planner, Macro Generator & Manual Step Simulator
 
-> **Scope:** 100% read-only, zero-game-hook Dawntrail 7.x FFXIV crafting simulator, Pareto-pruned optimal rotation solver, real-time Expert Craft condition intervention advisor, and official in-game `/ac` macro exporter shared across macOS (`AetherGlass.app`) and Windows (`AetherGlass.exe`) via `proxy/src/crafting.rs`.
-
----
-
-## 1. Hard Boundaries & Sanctioned Integration
-
-- **Zero automated input / zero game hooks:** AetherGlass **never** injects keystrokes, automates clicks, or hooks `ffxiv_dx11.exe` / Dalamud crafting functions.
-- **Official Macro Output Only:** Exports standard Square Enix-sanctioned 15-line `/ac "<Action>" <wait.N>` macros (auto-split into Part 1 / Part 2 / Part 3 with `/echo` completion chimes) for pasting into FFXIV's built-in User Macros window.
-- **Live Read-Only Intervention:** Users manually press each skill in-game and click live condition procs (`Good`, `Excellent`, `Poor`, `Centered`, `Sturdy`, `Pliant`, `Malleable`, `Primed`, `Good Omen`, `Robust`) in the Crafting Coach overlay; the Rust solver re-solves the remaining craft in `<15ms` and recommends the exact optimal next action & reason.
+> **Scope:** 100% read-only, zero-game-hook FFXIV crafting planner, optimal `/ac` macro generator, and offline manual step simulator powered by the pinned Apache-2.0 **`raphael-rs`** crates (`raphael-sim`, `raphael-solver`, `raphael-data`; see repository [`NOTICE`](../NOTICE)). Shared across macOS (`AetherGlass.app`) and Windows (`AetherGlass.exe`) via `proxy/src/crafting.rs`.
 
 ---
 
-## 2. Exact Dawntrail 7.x Crafting Math
+## 1. Hard Boundaries & Scope Honesty
 
-Verified against FFXIV Patch 7.0–7.5 (`RecipeLevelTable` / `raphael-rs` integer formulas):
+- **100% Read-Only — Zero Automation / Zero Game Hooks:** AetherGlass **never** injects keystrokes or mouse clicks, auto-runs macros, reads FFXIV crafting memory, or hooks `ffxiv_dx11.exe` / Dalamud crafting functions.
+- **On-Demand Planner, Not Auto-Synced Live State:** OverlayPlugin's WebSocket API does not expose live crafting progress, quality, durability, buffs, or conditions. AetherGlass is therefore an **on-demand crafting planner, optimal macro generator, and manual step-by-step sandbox simulator**—not a live game-synced tracker.
+- **Standard First-Party Macro Text:** Exports standard 15-line FFXIV `/ac "<Action>" <wait.N>` text (14 actions + `/echo` status chime per macro part, supporting 1, 2, 3+ parts) for users to manually paste into FFXIV's built-in User Macros window and trigger manually.
+- **Strict Macro Safety Gate:** `macros` is populated **only** when:
+  1. `completed == true` (`final_progress >= max_progress`),
+  2. `!is_expert` (Expert recipes remove Excellent/Poor and require dynamic manual reaction rather than static macros),
+  3. Solved from a fresh `Normal` state, and
+  4. Every action in the solved rotation is condition-independent (zero `Precise Touch`, `Intensive Synthesis`, or `Tricks of the Trade`).
+  Otherwise, `macros` is returned empty (`[]`) alongside an explicit `macroDisabledReason` shown in both macOS and Windows UIs.
 
-### 2.1 Base Progress & Base Quality
-Given `craftsmanship`, `control`, `crafter_level`, and `RecipeLevel { job_level, progress_div, quality_div, progress_mod, quality_mod }`:
+---
 
-```text
-base_progress = floor( (craftsmanship * 10.0 / progress_div + 2.0) * (crafter_level <= job_level ? progress_mod / 100.0 : 1.0) )
-base_quality  = floor( (control * 10.0 / quality_div + 35.0)       * (crafter_level <= job_level ? quality_mod  / 100.0 : 1.0) )
-```
+## 2. Solver Engine, Game Data & Probability Table
 
-### 2.2 Per-Step Progress & Quality Gains
-- **Progress Gain:**
-  - `effect_mod = 10 + (10 if MuscleMemory > 0) + (5 if Veneration > 0)`
-  - `cond_mod = 3 if Condition == Malleable else 2`
-  - `progress = floor(base_progress * action_efficiency * effect_mod * cond_mod / 2000)`
-- **Quality Gain:**
-  - `effect_mod = (inner_quiet + 10) * (10 + (10 if GreatStrides > 0) + (5 if Innovation > 0))`
-  - `cond_mod = Normal: 2, Good: 3, Excellent: 8, Poor: 1` (Expert conditions other than `Good` use `2`)
-  - `quality = floor(base_quality * action_efficiency * effect_mod * cond_mod / 20000)`
-  - Every successful Quality action increments `inner_quiet` by `+1` (max `10`; `Reflect` grants `2` initial stacks; `Preparatory Touch`, `Precise Touch`, and combo'd `Refined Touch` grant `+2` total stacks).
+- **Pinned Upstream Engine (`proxy/Cargo.toml`):**
+  - `raphael-sim`, `raphael-solver`, `raphael-data` pinned to commit `9311b0d262259bd8db727fbec2dfd08ff453b87b` (Apache-2.0, attributed in [`NOTICE`](../NOTICE)).
+  - Uses `raphael-solver::MacroSolver` (branch-and-bound / Pareto DP optimality) with full ARR Lv 1 → Dawntrail 7.5 (`rlvl 770`) recipe database (`RECIPES`, `RLVLS`), real HQ Meals (`MEALS`) and Potions/Tisanes (`POTIONS`), HQ starting quality (`initialQuality`), Specialist skills (`Heart and Soul`, `Quick Innovation`), and optional **Poor-Proof (`adversarial`)** mode guaranteeing reliability against worst-case `Poor` procs.
+- **Exact HQ Probability Table (`HQ_TABLE`):**
+  - Uses the exact 101-entry FFXIV HQ probability curve matching `ffxiv-teamcraft/simulator` (e.g., `70% -> 28% HQ`, `80% -> 71% HQ`, `90% -> 86% HQ`, `100% -> 100% HQ`).
 
-### 2.3 Durability, CP & Condition Mechanics
-| Condition | Effect |
+---
+
+## 3. Hardened Local Proxy HTTP API (`127.0.0.1:10502`)
+
+All `/craft/*` routes in `proxy/src/server.rs` are mounted **outside** `CorsLayer::permissive()` and hardened against external web abuse and resource exhaustion:
+
+- **Loopback-Only Origin Guard:** Requests bearing a non-loopback `Origin` header (anything other than `http://127.0.0.1*`, `http://localhost*`, or `http://[::1]*`) are rejected with HTTP `403 Forbidden`.
+- **Concurrency Cap:** Bounded by `tokio::sync::Semaphore::new(2)` — excess concurrent `/craft/solve` requests immediately return HTTP `429 Too Many Requests`.
+- **Hard Solver Timeout:** Every solve runs with a `raphael_solver::AtomicFlag` watchdog clamped to `1,000..=15,000 ms` (default `8,000 ms`).
+- **Input Validation & Zero Panics:** Strict bounds on crafter level (`1..=100`), craftsmanship (`1..=20,000`), control (`0..=20,000`), CP (`100..=2,000`), custom recipe params, and simulation history length (`<= 60`). Invalid inputs return HTTP `400 Bad Request`; task errors return HTTP `500` cleanly with zero `.expect()` panics.
+
+### Endpoints
+| Method & Path | Purpose |
 | :--- | :--- |
-| `Normal` | Standard `1.0x` Progress / Quality / Durability / CP |
-| `Good` | `1.5x` Quality; unlocks `Precise Touch` & `Tricks of the Trade` (+20 CP) & `Intensive Synthesis` (400% prog) |
-| `Excellent` | `4.0x` Quality; unlocks `Precise Touch`, `Tricks of the Trade`, `Intensive Synthesis` (next step becomes `Poor`) |
-| `Poor` | `0.5x` Quality (avoid spending Great Strides / Byregot's Blessing) |
-| `Centered` | `+25%` success rate on RNG actions (e.g. `Rapid Synthesis`, `Hasty Touch`) |
-| `Sturdy` | `50%` durability loss (`ceil(cost / 2)`), stacks with `Waste Not` |
-| `Pliant` | `50%` CP cost (`ceil(cp / 2)`) — high priority for `Immaculate Mend`, `Manipulation`, `Waste Not II`, `Preparatory Touch` |
-| `Malleable` | `1.5x` Progress — high priority for `Groundwork`, `Careful Synthesis`, `Prudent Synthesis` |
-| `Primed` | Buffs applied on this step gain `+2` extra turns (`Innovation` 4→6, `Veneration` 4→6, `Manipulation` 8→10, `Waste Not` 4→6, `Waste Not II` 8→10) |
-| `Good Omen` | Guarantees next step is `Good` — ideal for `Great Strides` / `Innovation` setup |
-| `Robust` | `50%` durability loss now + guarantees next step is `Sturdy` |
+| `GET /craft/presets` | Returns 12 curated real in-game recipes directly from `raphael-data::RECIPES` (ARR Lv 50 → Dawntrail 7.4/7.5 `rlvl 770` + Expert `rlvl 750`). |
+| `GET /craft/search?q=<text>&limit=<1..50>` | Fuzzy-searches the full pinned `raphael-data` recipe catalog by English item name. |
+| `GET /craft/consumables` | Returns top 25 HQ crafting Meals and top 20 HQ Potions/Tisanes directly from `raphael-data`. |
+| `POST /craft/solve` | Runs `raphael_solver::MacroSolver` on `{ stats, recipeId?, customRecipe?, foodItemId?, potionItemId?, initialQuality, adversarial, backloadProgress, timeoutMs }`. Returns `{ ok, error, recipeName, isExpert, completed, hqChance, finalProgress, maxProgress, finalQuality, maxQuality, remainingCp, remainingDurability, totalSteps, totalWaitSecs, solveMs, baseProgress, baseQuality, effectiveCraftsmanship, effectiveControl, effectiveCp, steps[], macros[], macroDisabledReason }`. |
+| `POST /craft/simulate` | Replays a user-supplied `history: [{ action, condition }]` through `raphael_sim::SimulationState::use_action`. Returns `ok: false` + exact error message on illegal actions, and `nextDeterministicCondition` (`Excellent -> Poor`, else `Normal`). |
 
 ---
 
-## 3. Supported Dawntrail 7.x Actions (Level 1–100)
+## 4. Native UI Integration (macOS & Windows)
 
-| Action | Lv | CP | Dur | Eff (Prog / Qual) | Macro Wait | Notes |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Muscle Memory` | 54 | 6 | 10 | 300 / 0 | `<wait.3>` | Step 1 only; next Synthesis +100% (5 turns) |
-| `Reflect` | 69 | 6 | 10 | 0 / 300 | `<wait.3>` | Step 1 only; sets Inner Quiet = 2 |
-| `Trained Eye` | 80 | 250 | 0 | 0 / 100% | `<wait.3>` | Step 1 only; requires `crafter_level >= rlvl_job_level + 10` & non-Expert |
-| `Basic Synthesis` | 1 | 0 | 10 | 100 (120 @ Lv31) / 0 | `<wait.3>` | Zero CP filler |
-| `Careful Synthesis` | 62 | 7 | 10 | 150 (180 @ Lv82) / 0 | `<wait.3>` | High efficiency |
-| `Prudent Synthesis` | 88 | 18 | 5 | 180 / 0 | `<wait.3>` | Unavailable under Waste Not |
-| `Groundwork` | 72 | 18 | 20 | 300 (360 @ Lv86) / 0 | `<wait.3>` | Halved if remaining dur < cost |
-| `Intensive Synthesis` | 78 | 6 | 10 | 400 / 0 | `<wait.3>` | Requires `Good` / `Excellent` or `Heart and Soul` |
-| `Delicate Synthesis` | 76 | 32 | 10 | 100 (150 @ Lv94) / 100 | `<wait.3>` | Dual Progress + Quality |
-| `Basic Touch` | 5 | 18 | 10 | 0 / 100 | `<wait.3>` | Combo starter |
-| `Standard Touch` | 18 | 32 (18 combo) | 10 | 0 / 125 | `<wait.3>` | Combos from `Basic Touch` |
-| `Advanced Touch` | 84 | 46 (18 combo) | 10 | 0 / 150 | `<wait.3>` | Combos from `Standard Touch` or `Observe` |
-| `Refined Touch` | 92 | 24 | 10 | 0 / 100 | `<wait.3>` | Combos from `Basic Touch` (+2 total IQ stacks) |
-| `Prudent Touch` | 66 | 25 | 5 | 0 / 100 | `<wait.3>` | Unavailable under Waste Not |
-| `Preparatory Touch` | 71 | 40 | 20 | 0 / 200 | `<wait.3>` | +2 total IQ stacks |
-| `Precise Touch` | 53 | 18 | 10 | 0 / 150 | `<wait.3>` | Requires `Good` / `Excellent` or `Heart and Soul` (+2 IQ) |
-| `Trained Finesse` | 90 | 32 | 0 | 0 / 100 | `<wait.3>` | Requires IQ == 10; 0 durability cost |
-| `Byregot's Blessing` | 50 | 24 | 10 | 0 / 100 + 20×IQ | `<wait.3>` | Requires IQ >= 1; consumes all IQ stacks |
-| `Veneration` | 15 | 18 | 0 | +50% Prog (4t) | `<wait.2>` | Buff |
-| `Innovation` | 26 | 18 | 0 | +50% Qual (4t) | `<wait.2>` | Buff |
-| `Great Strides` | 21 | 32 | 0 | +100% next Qual (3t) | `<wait.2>` | Consumed on next Quality action |
-| `Waste Not` | 15 | 56 | 0 | 50% dur cost (4t) | `<wait.2>` | Buff |
-| `Waste Not II` | 47 | 98 | 0 | 50% dur cost (8t) | `<wait.2>` | Buff |
-| `Manipulation` | 65 | 96 | 0 | +5 dur/step (8t) | `<wait.2>` | Class quest unlock |
-| `Master's Mend` | 7 | 88 | -30 | Restore 30 dur | `<wait.3>` | Capped at max durability |
-| `Immaculate Mend` | 98 | 112 | -Max | Full durability restore | `<wait.3>` | Dawntrail 7.0 |
-| `Trained Perfection` | 100 | 0 | 0 | Next action 0 dur | `<wait.3>` | Once per craft (Dawntrail 7.0) |
-| `Tricks of the Trade` | 13 | 0 | 0 | +20 CP | `<wait.3>` | Requires `Good` / `Excellent` or `Heart and Soul` |
-| `Observe` | 13 | 7 | 0 | Combo → `Advanced Touch` | `<wait.3>` | Also advances 1 step cleanly |
-| `Heart and Soul` | 86 | 0 | 0 | Unlocks Good-only skill | `<wait.3>` | Specialist, once per craft |
-| `Quick Innovation` | 96 | 0 | 0 | +50% Qual (1t, 0 steps) | `<wait.3>` | Specialist, once per craft, no step tick |
+- **macOS (`macos/Sources/NativeCraftingCoachWindow.swift`):** Native dark AppKit window reachable from the Control Panel (`Crafting Planner` button) and Menu Bar (`Crafting Planner & Macro Generator...`). Supports crafter stat persistence (`5400/5100/710` defaults), HQ Meal & Potion dropdowns, real-time recipe search across ARR–DT 7.5, curated tier selector, optional custom recipe override, **Poor-Proof** toggle, strictly gated **Copy Macro 1 / 2 / 3 / Copy All** buttons (disabled with reason tooltip when gated), and an explicit **Manual Step Simulator** sandbox with `Simulate Next Step` / `Undo` / `Reset Sim`.
+- **Windows (`windows/src/win32_ui.rs`):** Native Control Panel card wired directly into `aether_proxy::crafting` (`curated_presets`, `solve_optimal_macro`) with `<` / `>` curated real recipe picker, `Poor-Proof: ON/OFF` toggle, `Solve Craft`, and strictly gated `Macro 1 / Macro 2 / Macro 3` clipboard copy buttons showing `macro_disabled_reason` when export is disabled.
 
 ---
 
-## 4. Solver Algorithm & Proxy HTTP API
-
-### 4.1 Pareto-Pruned Beam / A* Solver (`proxy/src/crafting.rs`)
-- **Two-Stage Architecture:**
-  1. **Guaranteed-Completion Beam Search (`solve_craft`):** Searches from any `CraftState` (fresh or mid-craft!) with current `Condition` (including `Good Omen` → next `Good` and `Robust` → next `Sturdy` lookahead!). Uses Pareto pruning on `(cp, durability, progress, quality)` per buff-bucket to evaluate thousands of states in **< 15 ms** on Apple Silicon / x64.
-  2. **Objective Priority:**
-     1. Reach `progress >= max_progress` (`completed = true`).
-     2. Maximize `quality` (capped at `max_quality`, targeting `100%` HQ).
-     3. Minimize total macro duration (`wait_seconds`) & step count.
-- **Condition Intervention Advisor (`advise_next_step`):** Given the live state + current condition proc, runs `solve_craft` with the exact active condition and returns the recommended next action, human-readable intervention explanation (e.g., `"Pliant proc: 50% CP Immaculate Mend saves 56 CP"`), full remaining rotation, projected HQ%, and split 15-line FFXIV macros.
-
-### 4.2 Embedded `aether-proxy` HTTP Endpoints (`127.0.0.1:10502`)
-- `GET /craft/presets` — Returns built-in recipe presets across ARR → Dawntrail 7.5 (`rlvl 1` → `770`, Master XI–XIV, Cosmic Exploration, Expert crafts) + food/tea presets.
-- `POST /craft/solve` — Accepts `{ stats, recipe, state?, condition? }` → returns `{ completed, hq_chance, final_progress, final_quality, remaining_cp, remaining_durability, total_wait_secs, actions[], intervention_reason, macros[], steps[] }`.
-- `POST /craft/step` — Applies a single chosen action + condition to a live `CraftState` and returns the updated state + immediately re-solved next recommendation.
-
----
-
-## 5. Native UI Integration (macOS & Windows)
-- **macOS (`macos/Sources/NativeCraftingCoachWindow.swift`):** Sleek dark native window reachable from the Control Panel (`Crafting Coach` button) & Menu Bar. Includes Crafter Stats inputs (persisted in `config.json`), Preset/Custom Recipe picker, **Solve Optimal Rotation**, **Live Condition Intervention Pills** (`Normal`/`Good`/`Excellent`/`Poor`/`Centered`/`Sturdy`/`Pliant`/`Malleable`/`Primed`/`Good Omen`/`Robust`), live Progress/Quality/Durability/CP bars, **`▶ NEXT ACTION`** + **`⚡ INTERVENTION`** card, `Step Done` button, and **1-Click Copy Macro 1 / Macro 2** clipboard buttons.
-- **Windows (`windows/src/win32_ui.rs`):** Adds **Crafting Coach** quick-solve & 1-click macro copy directly in the Windows 11 Dark Control Panel + native Crafting Coach overlay powered by the exact same `aether_proxy::crafting` Rust module.
+## 5. Verification Matrix (`proxy/src/crafting.rs` Unit Tests)
+1. `exact_teamcraft_hq_table_values` — Verifies exact `HQ_TABLE` values at key indices (`0, 50, 70, 80, 90, 99, 100`).
+2. `golden_master_xi_and_xiii_real_recipes_hit_100_hq` — Solves real Master XI (`rlvl 710`) and Master XIII (`rlvl 740`) recipes from `raphael-data` and asserts `completed == true`, `hq_chance == 100`, non-empty valid `/ac` macros, and zero condition-gated actions.
+3. `macro_export_strictly_gated_on_expert_recipes` — Verifies Expert recipes return `macros.is_empty()` and `macro_disabled_reason.is_some()`.
+4. `validation_rejects_overflow_and_invalid_inputs` — Verifies invalid levels, overflow stats, and unknown recipe IDs fail cleanly with `Err(...)`.
+5. `macro_splitter_supports_3_plus_macros` — Verifies 30-step rotations cleanly split into 3 15-line macros (`14 + 14 + 2` actions + `/echo` chimes).
