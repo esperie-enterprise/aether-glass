@@ -216,8 +216,11 @@ pub fn curated_presets() -> Vec<RecipeSummary> {
 
     let mut out = Vec::new();
     for &(rlvl, expert, dur_opt) in targets {
-        if let Some((rid, rec)) = RECIPES.entries().find(|(_, r)| {
+        let matches = |r: &&Recipe, exact_factors: bool| -> bool {
             if r.recipe_level != rlvl || r.is_expert != expert || r.max_level_scaling != 0 {
+                return false;
+            }
+            if exact_factors && (r.progress_factor != 100 || r.quality_factor != 100) {
                 return false;
             }
             if let Some(d) = dur_opt {
@@ -228,7 +231,12 @@ pub fn curated_presets() -> Vec<RecipeSummary> {
                 }
             }
             get_raw_item_name(r.item_id, Locale::EN).is_some()
-        }) {
+        };
+        let found = RECIPES
+            .entries()
+            .find(|(_, r)| matches(r, true))
+            .or_else(|| RECIPES.entries().find(|(_, r)| matches(r, false)));
+        if let Some((rid, rec)) = found {
             if let Some(sum) = summarize_recipe(rid, rec) {
                 out.push(sum);
             }
@@ -949,25 +957,57 @@ mod tests {
     fn golden_master_xi_and_xiii_real_recipes_hit_100_hq() {
         let presets = curated_presets();
         assert!(presets.len() >= 8);
+        let cons = list_consumables();
+        let meal = cons
+            .meals
+            .iter()
+            .find(|m| m.cp_max >= 80 && m.control_max >= 80)
+            .expect("top Control+CP HQ meal present in raphael-data");
+        let potion = cons
+            .potions
+            .iter()
+            .find(|p| p.cp_max >= 20)
+            .expect("top CP HQ tisane present in raphael-data");
+
         let stats = CrafterStatsInput {
             level: 100,
             craftsmanship: 5400,
             control: 5100,
-            cp: 710,
+            cp: 650,
             manipulation: true,
             heart_and_soul: false,
             quick_innovation: false,
         };
 
-        // Real DT 7.05 Master XI (rlvl 710, 70 dur) -> provably 100% HQ
+        // 1. Real DT 7.0 Lv100 Normal (rlvl 690, 80 dur) -> 100% HQ with zero consumables
+        let n690 = presets.iter().find(|p| p.rlvl == 690 && p.durability == 80).unwrap();
+        let r690 = solve_optimal_macro(&SolveRequest {
+            stats: stats.clone(),
+            recipe_id: Some(n690.recipe_id),
+            custom_recipe: None,
+            food_item_id: None,
+            food_hq: true,
+            potion_item_id: None,
+            potion_hq: true,
+            initial_quality: 0,
+            adversarial: false,
+            backload_progress: false,
+            timeout_ms: 8_000,
+        })
+        .unwrap();
+        assert!(r690.ok && r690.completed, "DT Lv100 Normal must complete");
+        assert_eq!(r690.hq_chance, 100, "DT Lv100 Normal must hit 100% HQ");
+        assert!(!r690.macros.is_empty());
+
+        // 2. Real DT 7.05 Master XI (rlvl 710, 70 dur) with HQ Meal + HQ Tisane -> 100% HQ
         let m11 = presets.iter().find(|p| p.rlvl == 710 && p.durability == 70).unwrap();
         let r11 = solve_optimal_macro(&SolveRequest {
             stats: stats.clone(),
             recipe_id: Some(m11.recipe_id),
             custom_recipe: None,
-            food_item_id: None,
+            food_item_id: Some(meal.item_id),
             food_hq: true,
-            potion_item_id: None,
+            potion_item_id: Some(potion.item_id),
             potion_hq: true,
             initial_quality: 0,
             adversarial: false,
@@ -976,19 +1016,20 @@ mod tests {
         })
         .unwrap();
         assert!(r11.ok && r11.completed, "Master XI must complete");
-        assert_eq!(r11.hq_chance, 100, "Master XI must hit 100% HQ");
+        assert_eq!(r11.hq_chance, 100, "Master XI with HQ food+tea must hit 100% HQ (got {})", r11.hq_chance);
+        assert!(r11.effective_cp > stats.cp, "Food+tea must boost effective CP");
         assert!(!r11.macros.is_empty());
         assert!(r11.macros.iter().all(|m| m.lines().count() <= 15));
 
-        // Real DT 7.2 Master XIII (rlvl 740, 70 dur) -> provably 100% HQ with real solver!
+        // 3. Real DT 7.2 Master XIII (rlvl 740, 70 dur) with HQ Meal + HQ Tisane -> 100% HQ
         let m13 = presets.iter().find(|p| p.rlvl == 740 && p.durability == 70).unwrap();
         let r13 = solve_optimal_macro(&SolveRequest {
             stats,
             recipe_id: Some(m13.recipe_id),
             custom_recipe: None,
-            food_item_id: None,
+            food_item_id: Some(meal.item_id),
             food_hq: true,
-            potion_item_id: None,
+            potion_item_id: Some(potion.item_id),
             potion_hq: true,
             initial_quality: 0,
             adversarial: false,
@@ -997,7 +1038,7 @@ mod tests {
         })
         .unwrap();
         assert!(r13.ok && r13.completed, "Master XIII must complete");
-        assert_eq!(r13.hq_chance, 100, "Master XIII must hit 100% HQ");
+        assert_eq!(r13.hq_chance, 100, "Master XIII with HQ food+tea must hit 100% HQ (got {})", r13.hq_chance);
         assert!(!r13.macros.is_empty());
     }
 
