@@ -66,6 +66,12 @@ struct AppConfig: Codable {
     var controlPanelX: Double?
     var controlPanelY: Double?
     var controlPanelVisible: Bool?
+    var crafterLevel: Int?
+    var crafterCraftsmanship: Int?
+    var crafterControl: Int?
+    var crafterCP: Int?
+    var crafterManipulation: Bool?
+    var crafterSpecialist: Bool?
     var overlays: [OverlayConfig]
 
     var resolvedNativeTTS: Bool { nativeTTS ?? true }
@@ -156,6 +162,12 @@ struct AppConfig: Codable {
             controlPanelX: nil,
             controlPanelY: nil,
             controlPanelVisible: true,
+            crafterLevel: 100,
+            crafterCraftsmanship: 5300,
+            crafterControl: 4950,
+            crafterCP: 690,
+            crafterManipulation: true,
+            crafterSpecialist: false,
             overlays: [
                 OverlayConfig(
                     id: "cactbot-raidboss",

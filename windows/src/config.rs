@@ -92,6 +92,22 @@ pub struct WinConfig {
     pub rotation_coach_height: i32,
     #[serde(default = "default_rc_opacity")]
     pub rotation_coach_opacity: f32,
+
+    // Dawntrail 7.x Intelligent Crafting Solver & Live Intervention Coach
+    #[serde(default = "default_crafter_level")]
+    pub crafter_level: u8,
+    #[serde(default = "default_craftsmanship")]
+    pub crafter_craftsmanship: u32,
+    #[serde(default = "default_control")]
+    pub crafter_control: u32,
+    #[serde(default = "default_cp")]
+    pub crafter_cp: u16,
+    #[serde(default = "default_true")]
+    pub crafter_manipulation: bool,
+    #[serde(default)]
+    pub crafter_specialist: bool,
+    #[serde(default)]
+    pub craft_preset_idx: usize,
 }
 
 fn default_upstream() -> String {
@@ -175,6 +191,18 @@ fn default_rc_h() -> i32 {
 fn default_rc_opacity() -> f32 {
     0.94
 }
+fn default_crafter_level() -> u8 {
+    100
+}
+fn default_craftsmanship() -> u32 {
+    5300
+}
+fn default_control() -> u32 {
+    4950
+}
+fn default_cp() -> u16 {
+    690
+}
 
 impl Default for WinConfig {
     fn default() -> Self {
@@ -218,6 +246,13 @@ impl Default for WinConfig {
             rotation_coach_width: default_rc_w(),
             rotation_coach_height: default_rc_h(),
             rotation_coach_opacity: default_rc_opacity(),
+            crafter_level: default_crafter_level(),
+            crafter_craftsmanship: default_craftsmanship(),
+            crafter_control: default_control(),
+            crafter_cp: default_cp(),
+            crafter_manipulation: true,
+            crafter_specialist: false,
+            craft_preset_idx: 0,
         }
     }
 }

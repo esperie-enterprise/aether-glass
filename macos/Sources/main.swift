@@ -92,6 +92,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     var onStartOpenerDrill: ((String?) -> Void)?
     var onStopOpenerDrill: (() -> Void)?
     var onOpenRotationReport: (() -> Void)?
+    var onOpenCraftingCoach: (() -> Void)?
     var onReplayTestFight: (() -> Void)?
     var onRebuildIR: (() -> Void)?
     var onToggleNativeTTS: ((Bool) -> Void)?
@@ -362,6 +363,13 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         coachRow.addArrangedSubview(drillBtn)
 
         coachRow.addArrangedSubview(makeSpacer())
+
+        let craftBtn = NSButton(title: "Crafting Coach", target: self, action: #selector(handleOpenCraftingCoach))
+        craftBtn.bezelStyle = .rounded
+        craftBtn.controlSize = .small
+        craftBtn.toolTip = "Open Dawntrail 7.x Intelligent Crafting Solver & Live Intervention Coach"
+        craftBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+        coachRow.addArrangedSubview(craftBtn)
 
         let reportBtn = NSButton(title: "Report Card", target: self, action: #selector(handleOpenRotationReport))
         reportBtn.bezelStyle = .rounded
@@ -724,6 +732,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
         }
     }
     @objc private func handleOpenRotationReport() { onOpenRotationReport?() }
+    @objc private func handleOpenCraftingCoach() { onOpenCraftingCoach?() }
     @objc private func handleNativeTTS() { onToggleNativeTTS?(nativeTTSCheck.state == .on) }
     @objc private func handleNativeChimes() { onToggleNativeChimes?(nativeChimesCheck.state == .on) }
     @objc private func handleVoiceChange() {
@@ -834,6 +843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var nativeDpsController: NativeDPSWindowController!
     private var raidSuiteController: NativeRaidSuiteWindowController!
     private var rotationCoachController: NativeRotationCoachWindowController!
+    private var craftingCoachController: NativeCraftingCoachWindowController?
     private var pullRecapController: PullRecapWindowController?
     private var configWatcher: ConfigWatcher!
     private var cactbotConfigWindow: CactbotConfigWindowController?
@@ -1071,6 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controlWindow.onStartOpenerDrill = { [weak self] job in self?.startOpenerDrill(forJob: job) }
         controlWindow.onStopOpenerDrill = { [weak self] in self?.nativeEngine.rotationCoach.stopOpenerDrill() }
         controlWindow.onOpenRotationReport = { [weak self] in self?.openPullRecapWindow(initialTab: 1) }
+        controlWindow.onOpenCraftingCoach = { [weak self] in self?.openCraftingCoachWindow() }
         controlWindow.onReplayTestFight = { [weak self] in self?.runReplayTestFight() }
         controlWindow.onRebuildIR = { [weak self] in self?.rebuildIRFromDisk() }
         controlWindow.onWindowVisibilityChanged = { [weak self] visible in
@@ -1276,6 +1287,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openPullRecapWindow(initialTab: 1)
     }
 
+    @objc private func openCraftingCoachMenuAction() {
+        openCraftingCoachWindow()
+    }
+
+    private func openCraftingCoachWindow() {
+        if craftingCoachController == nil {
+            craftingCoachController = NativeCraftingCoachWindowController(
+                proxyPort: config.proxyPort,
+                config: config,
+                onStatsChanged: { [weak self] lvl, craft, ctrl, cp, manip, spec in
+                    guard let self else { return }
+                    if self.config.crafterLevel != lvl
+                        || self.config.crafterCraftsmanship != craft
+                        || self.config.crafterControl != ctrl
+                        || self.config.crafterCP != cp
+                        || self.config.crafterManipulation != manip
+                        || self.config.crafterSpecialist != spec
+                    {
+                        self.config.crafterLevel = lvl
+                        self.config.crafterCraftsmanship = craft
+                        self.config.crafterControl = ctrl
+                        self.config.crafterCP = cp
+                        self.config.crafterManipulation = manip
+                        self.config.crafterSpecialist = spec
+                        self.config.save()
+                    }
+                }
+            )
+        }
+        craftingCoachController?.updateProxyPort(config.proxyPort)
+        craftingCoachController?.showWindowAndRefresh()
+    }
+
     private func openPullRecapWindow(initialTab: Int = 0) {
         if pullRecapController == nil {
             let ctrl = PullRecapWindowController()
@@ -1422,6 +1466,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let coachReportItem = NSMenuItem(title: "Rotation Coach Report Card...", action: #selector(openRotationReportMenuAction), keyEquivalent: "")
         coachReportItem.target = self
         menu.addItem(coachReportItem)
+
+        let craftItem = NSMenuItem(title: "Crafting Coach & Macro Solver...", action: #selector(openCraftingCoachMenuAction), keyEquivalent: "")
+        craftItem.target = self
+        menu.addItem(craftItem)
         menu.addItem(.separator())
 
         lockToggleItem = NSMenuItem(

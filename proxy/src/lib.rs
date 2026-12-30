@@ -1,3 +1,4 @@
+pub mod crafting;
 pub mod dps;
 pub mod engine;
 pub mod filter;

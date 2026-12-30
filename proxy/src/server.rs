@@ -6,7 +6,7 @@ use axum::{
         Query, State,
     },
     response::{IntoResponse, Json},
-    routing::get,
+    routing::{get, post},
     Router,
 };
 #[cfg(feature = "remote-proxy")]
@@ -188,6 +188,9 @@ pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router
         .route("/health", get(|| async { "ok" }))
         .route("/stats", get(stats_handler))
         .route("/config", get(config_handler).post(config_handler))
+        .route("/craft/presets", get(craft_presets_handler))
+        .route("/craft/solve", post(craft_solve_handler))
+        .route("/craft/step", post(craft_step_handler))
         .route("/ws", get(ws_filtered_handler))
         .route("/ws/raw", get(ws_raw_handler))
         .route("/hud", get(ws_hud_handler))
@@ -212,6 +215,68 @@ pub fn build_router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router
 
 async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<StatsResponse> {
     Json(state.stats())
+}
+
+async fn craft_presets_handler() -> Json<Vec<crate::crafting::CraftPreset>> {
+    Json(crate::crafting::recipe_presets())
+}
+
+async fn craft_solve_handler(
+    Json(req): Json<crate::crafting::SolveRequest>,
+) -> Json<crate::crafting::SolveResult> {
+    let res = tokio::task::spawn_blocking(move || {
+        crate::crafting::solve_craft(&req.stats, &req.recipe, req.state, req.condition)
+    })
+    .await
+    .expect("craft solver task");
+    Json(res)
+}
+
+async fn craft_step_handler(
+    Json(req): Json<crate::crafting::StepRequest>,
+) -> Json<crate::crafting::StepResponse> {
+    let resp = tokio::task::spawn_blocking(move || {
+        let bp = req.recipe.base_progress(&req.stats);
+        let bq = req.recipe.base_quality(&req.stats);
+        match req
+            .state
+            .apply(req.action, req.condition, &req.stats, &req.recipe, bp, bq)
+        {
+            Some(next_state) => {
+                let hq = crate::crafting::hq_chance_pct(next_state.quality, req.recipe.quality);
+                let advice = crate::crafting::solve_craft(
+                    &req.stats,
+                    &req.recipe,
+                    Some(next_state.clone()),
+                    req.next_condition,
+                );
+                crate::crafting::StepResponse {
+                    ok: true,
+                    state: next_state,
+                    hq_chance: hq,
+                    advice,
+                }
+            }
+            None => {
+                let hq = crate::crafting::hq_chance_pct(req.state.quality, req.recipe.quality);
+                let advice = crate::crafting::solve_craft(
+                    &req.stats,
+                    &req.recipe,
+                    Some(req.state.clone()),
+                    req.condition,
+                );
+                crate::crafting::StepResponse {
+                    ok: false,
+                    state: req.state,
+                    hq_chance: hq,
+                    advice,
+                }
+            }
+        }
+    })
+    .await
+    .expect("craft step task");
+    Json(resp)
 }
 
 #[derive(Debug, Deserialize)]

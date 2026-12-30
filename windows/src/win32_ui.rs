@@ -7,6 +7,9 @@ pub mod platform {
     use crate::audio::ChimeLevel;
     use crate::config::WinConfig;
     use crate::runtime::{RuntimeBridge, RuntimeCommand, SharedOverlayState};
+    use aether_proxy::crafting::{
+        recipe_presets, solve_craft, CraftCondition, CrafterStats, SolveResult,
+    };
     use aether_proxy::dps::DpsCombatant;
     use std::ffi::c_void;
     use std::sync::{Arc, Mutex, OnceLock};
@@ -21,7 +24,11 @@ pub mod platform {
         DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_MEDIUM, FW_SEMIBOLD, HFONT, PAINTSTRUCT, SRCCOPY,
         TRANSPARENT,
     };
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -83,7 +90,7 @@ pub mod platform {
     const MENU_COACH_TOGGLE: usize = 1018;
 
     const PANEL_BASE_W: i32 = 540;
-    const PANEL_BASE_H: i32 = 620;
+    const PANEL_BASE_H: i32 = 720;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum PanelAction {
@@ -105,6 +112,12 @@ pub mod platform {
         ToggleTts,
         ToggleChimes,
         ToggleAutoHide,
+        CraftPrevPreset,
+        CraftNextPreset,
+        CraftCycleCond,
+        CraftSolve,
+        CraftCopyMacro1,
+        CraftCopyMacro2,
         OpenConfig,
         HidePanel,
         QuitApp,
@@ -130,6 +143,9 @@ pub mod platform {
         anim_running: std::sync::atomic::AtomicBool,
         panel_hits: Mutex<Vec<HitRegion>>,
         hover_action: Mutex<Option<PanelAction>>,
+        craft_cond_idx: Mutex<usize>,
+        craft_result: Mutex<Option<SolveResult>>,
+        craft_toast: Mutex<String>,
     }
 
     // SAFETY: Accessed on the single Win32 UI thread (except `ctrl_hwnd` used with thread-safe `PostMessageW`).
@@ -321,6 +337,9 @@ pub mod platform {
                 anim_running: std::sync::atomic::AtomicBool::new(false),
                 panel_hits: Mutex::new(Vec::new()),
                 hover_action: Mutex::new(None),
+                craft_cond_idx: Mutex::new(0),
+                craft_result: Mutex::new(None),
+                craft_toast: Mutex::new(String::new()),
             });
 
             add_tray_icon(ctrl_hwnd);
@@ -991,7 +1010,7 @@ pub mod platform {
                 px,
                 w,
                 h,
-                "v1.5.0",
+                "v1.6.0",
                 pad + cw - sc(56),
                 y + sc(2),
                 sc(56),
@@ -1597,7 +1616,136 @@ pub mod platform {
                 },
                 DT_LEFT.0,
             );
-            y += card4_h + sc(16);
+            y += card4_h + sc(14);
+
+            // Intelligent Crafting Solver & Live Intervention Card
+            draw_section_header(
+                mem_dc,
+                px,
+                w,
+                h,
+                pad,
+                y,
+                cw,
+                "INTELLIGENT CRAFTING SOLVER & LIVE INTERVENTION (7.x)",
+                sc(11),
+            );
+            y += sc(20);
+
+            let card5_h = sc(84);
+            fill_rect_alpha(px, w, h, pad, y, cw, card5_h, solid(26, 33, 46));
+            draw_border_alpha(px, w, h, pad, y, cw, card5_h, 1, solid(56, 82, 128));
+
+            let presets = recipe_presets();
+            let pidx = cfg.craft_preset_idx.min(presets.len().saturating_sub(1));
+            let preset_name = presets
+                .get(pidx)
+                .map(|p| p.recipe.name.as_str())
+                .unwrap_or("DT Master Recipe");
+            let cidx = ui.craft_cond_idx.lock().map(|g| *g).unwrap_or(0);
+            let cond = CRAFT_CONDITIONS[cidx % CRAFT_CONDITIONS.len()];
+
+            let mut cy5 = y + sc(8);
+            let nav_w = sc(24);
+            draw_button(mem_dc, px, w, h, cpad, cy5, nav_w, sc(22), "<", false, hovered == Some(PanelAction::CraftPrevPreset), sc(11));
+            hits.push(HitRegion { x: cpad, y: cy5, w: nav_w, h: sc(22), action: PanelAction::CraftPrevPreset });
+            draw_button(mem_dc, px, w, h, cpad + nav_w + sc(4), cy5, nav_w, sc(22), ">", false, hovered == Some(PanelAction::CraftNextPreset), sc(11));
+            hits.push(HitRegion { x: cpad + nav_w + sc(4), y: cy5, w: nav_w, h: sc(22), action: PanelAction::CraftNextPreset });
+
+            draw_gdi_text(
+                mem_dc,
+                px,
+                w,
+                h,
+                preset_name,
+                cpad + nav_w * 2 + sc(10),
+                cy5,
+                cw - nav_w * 2 - sc(136),
+                sc(22),
+                sc(11),
+                FW_SEMIBOLD.0 as i32,
+                rgb(226, 232, 240),
+                DT_LEFT.0,
+            );
+            let cond_w = sc(96);
+            draw_button(
+                mem_dc,
+                px,
+                w,
+                h,
+                pad + cw - cond_w - sc(10),
+                cy5,
+                cond_w,
+                sc(22),
+                cond.display_name(),
+                cond != CraftCondition::Normal,
+                hovered == Some(PanelAction::CraftCycleCond),
+                sc(11),
+            );
+            hits.push(HitRegion { x: pad + cw - cond_w - sc(10), y: cy5, w: cond_w, h: sc(22), action: PanelAction::CraftCycleCond });
+            cy5 += sc(26);
+
+            let craft_res = ui.craft_result.lock().ok().and_then(|g| g.clone());
+            let toast = ui.craft_toast.lock().map(|g| g.clone()).unwrap_or_default();
+            let craft_line = if let Some(ref cr) = craft_res {
+                let next_n = cr.next_action_name.as_deref().unwrap_or("Done");
+                format!(
+                    "▶ {} · {}% HQ ({} steps, {}s) · {}",
+                    next_n, cr.hq_chance, cr.total_steps, cr.total_wait_secs, cr.intervention_reason
+                )
+            } else {
+                format!(
+                    "Lv{} · Craft {} · Ctrl {} · CP {} — Click Solve Craft",
+                    cfg.crafter_level, cfg.crafter_craftsmanship, cfg.crafter_control, cfg.crafter_cp
+                )
+            };
+            draw_gdi_text(
+                mem_dc,
+                px,
+                w,
+                h,
+                &craft_line,
+                cpad,
+                cy5,
+                cw - sc(24),
+                sc(18),
+                sc(11),
+                FW_SEMIBOLD.0 as i32,
+                rgb(125, 211, 252),
+                DT_LEFT.0,
+            );
+            cy5 += sc(22);
+
+            let sb_w = sc(96);
+            draw_button(mem_dc, px, w, h, cpad, cy5, sb_w, sc(22), "Solve Craft", true, hovered == Some(PanelAction::CraftSolve), sc(11));
+            hits.push(HitRegion { x: cpad, y: cy5, w: sb_w, h: sc(22), action: PanelAction::CraftSolve });
+
+            let m1_w = sc(96);
+            draw_button(mem_dc, px, w, h, cpad + sb_w + sc(6), cy5, m1_w, sc(22), "Copy Macro 1", false, hovered == Some(PanelAction::CraftCopyMacro1), sc(11));
+            hits.push(HitRegion { x: cpad + sb_w + sc(6), y: cy5, w: m1_w, h: sc(22), action: PanelAction::CraftCopyMacro1 });
+
+            let m2_w = sc(96);
+            draw_button(mem_dc, px, w, h, cpad + sb_w + m1_w + sc(12), cy5, m2_w, sc(22), "Copy Macro 2", false, hovered == Some(PanelAction::CraftCopyMacro2), sc(11));
+            hits.push(HitRegion { x: cpad + sb_w + m1_w + sc(12), y: cy5, w: m2_w, h: sc(22), action: PanelAction::CraftCopyMacro2 });
+
+            if !toast.is_empty() {
+                draw_gdi_text(
+                    mem_dc,
+                    px,
+                    w,
+                    h,
+                    &toast,
+                    cpad + sb_w + m1_w + m2_w + sc(18),
+                    cy5,
+                    cw - sb_w - m1_w - m2_w - sc(40),
+                    sc(22),
+                    sc(11),
+                    FW_BOLD.0 as i32,
+                    rgb(74, 222, 128),
+                    DT_LEFT.0,
+                );
+            }
+            y += card5_h + sc(14);
 
             // Footer Buttons
             let fb_h = sc(28);
@@ -1917,11 +2065,124 @@ pub mod platform {
             PanelAction::ToggleTts => handle_menu_command(MENU_TTS_TOGGLE),
             PanelAction::ToggleChimes => handle_menu_command(MENU_CHIMES_TOGGLE),
             PanelAction::ToggleAutoHide => handle_menu_command(MENU_AUTOHIDE),
+            PanelAction::CraftPrevPreset => {
+                let n = recipe_presets().len().max(1);
+                if let Ok(mut st) = ui.bridge.shared.lock() {
+                    st.config.craft_preset_idx = (st.config.craft_preset_idx + n - 1) % n;
+                    st.config.save();
+                }
+                run_win_craft_solve(ui);
+            }
+            PanelAction::CraftNextPreset => {
+                let n = recipe_presets().len().max(1);
+                if let Ok(mut st) = ui.bridge.shared.lock() {
+                    st.config.craft_preset_idx = (st.config.craft_preset_idx + 1) % n;
+                    st.config.save();
+                }
+                run_win_craft_solve(ui);
+            }
+            PanelAction::CraftCycleCond => {
+                if let Ok(mut g) = ui.craft_cond_idx.lock() {
+                    *g = (*g + 1) % CRAFT_CONDITIONS.len();
+                }
+                run_win_craft_solve(ui);
+            }
+            PanelAction::CraftSolve => run_win_craft_solve(ui),
+            PanelAction::CraftCopyMacro1 => copy_win_craft_macro(ui, 0),
+            PanelAction::CraftCopyMacro2 => copy_win_craft_macro(ui, 1),
             PanelAction::OpenConfig => handle_menu_command(MENU_OPEN_CONFIG),
             PanelAction::HidePanel => hide_control_panel(),
             PanelAction::QuitApp => handle_menu_command(MENU_QUIT),
         }
         let _ = InvalidateRect(ui.panel_hwnd, None, false);
+    }
+
+    const CRAFT_CONDITIONS: &[CraftCondition] = &[
+        CraftCondition::Normal,
+        CraftCondition::Good,
+        CraftCondition::Excellent,
+        CraftCondition::Poor,
+        CraftCondition::Centered,
+        CraftCondition::Sturdy,
+        CraftCondition::Pliant,
+        CraftCondition::Malleable,
+        CraftCondition::Primed,
+        CraftCondition::GoodOmen,
+        CraftCondition::Robust,
+    ];
+
+    fn run_win_craft_solve(ui: &GlobalUi) {
+        let cfg = match ui.bridge.shared.lock() {
+            Ok(s) => s.config.clone(),
+            Err(_) => return,
+        };
+        let presets = recipe_presets();
+        let pidx = cfg.craft_preset_idx.min(presets.len().saturating_sub(1));
+        let Some(preset) = presets.get(pidx) else { return };
+        let cidx = ui.craft_cond_idx.lock().map(|g| *g).unwrap_or(0);
+        let cond = CRAFT_CONDITIONS[cidx % CRAFT_CONDITIONS.len()];
+        let stats = CrafterStats {
+            level: cfg.crafter_level,
+            craftsmanship: cfg.crafter_craftsmanship,
+            control: cfg.crafter_control,
+            cp: cfg.crafter_cp,
+            manipulation: cfg.crafter_manipulation,
+            specialist: cfg.crafter_specialist,
+        };
+        let res = solve_craft(&stats, &preset.recipe, None, cond);
+        if let Ok(mut g) = ui.craft_result.lock() {
+            *g = Some(res);
+        }
+        if let Ok(mut t) = ui.craft_toast.lock() {
+            t.clear();
+        }
+    }
+
+    unsafe fn copy_win_craft_macro(ui: &GlobalUi, idx: usize) {
+        let maybe_txt = ui
+            .craft_result
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|r| r.macros.get(idx).cloned()));
+        let Some(text) = maybe_txt else {
+            if let Ok(mut t) = ui.craft_toast.lock() {
+                *t = "Solve first!".to_string();
+            }
+            return;
+        };
+        if set_clipboard_text(ui.panel_hwnd, &text) {
+            if let Ok(mut t) = ui.craft_toast.lock() {
+                *t = format!("Copied Macro {}!", idx + 1);
+            }
+        }
+    }
+
+    unsafe fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
+        const CF_UNICODETEXT: u32 = 13;
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = wide.len() * std::mem::size_of::<u16>();
+        if OpenClipboard(hwnd).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let ok = if let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, bytes) {
+            let ptr = GlobalLock(hmem) as *mut u16;
+            if !ptr.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+                let _ = GlobalUnlock(hmem);
+                SetClipboardData(
+                    CF_UNICODETEXT,
+                    windows::Win32::Foundation::HANDLE(hmem.0),
+                )
+                .is_ok()
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        let _ = CloseClipboard();
+        ok
     }
 
     // MARK: - Overlay Renderers (Raidboss HUD + Boss Castbar, DPS, Raid Suite, Rotation Coach)
