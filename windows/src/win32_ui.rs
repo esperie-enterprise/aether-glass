@@ -2142,8 +2142,8 @@ pub mod platform {
             potion_hq: true,
             initial_quality: 0,
             adversarial,
-            backload_progress: false,
-            timeout_ms: 8_000,
+            backload_progress: true,
+            timeout_ms: 10_000,
         };
         match solve_optimal_macro(&req) {
             Ok(res) => {

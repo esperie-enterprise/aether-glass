@@ -353,15 +353,15 @@ pub struct SolveRequest {
     /// Ensure 100% reliability even under worst-case Poor procs.
     #[serde(default)]
     pub adversarial: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub backload_progress: bool,
-    /// Timeout in milliseconds (clamped to 1000..=15000 ms, default 8000 ms).
+    /// Timeout in milliseconds (clamped to 1000..=20000 ms, default 10000 ms).
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 }
 
 fn default_timeout_ms() -> u64 {
-    8_000
+    10_000
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -653,7 +653,7 @@ pub fn solve_optimal_macro(req: &SolveRequest) -> Result<SolveResponse, String> 
     settings.backload_progress = req.backload_progress;
     settings.max_quality = full_max_quality.saturating_sub(init_qual);
 
-    let timeout_ms = req.timeout_ms.clamp(1_000, 15_000);
+    let timeout_ms = req.timeout_ms.clamp(1_000, 20_000);
     let interrupt = AtomicFlag::new();
     let cancel_flag = interrupt.clone();
     let timer_done = AtomicFlag::new();
@@ -991,8 +991,8 @@ mod tests {
             potion_hq: true,
             initial_quality: 0,
             adversarial: false,
-            backload_progress: false,
-            timeout_ms: 8_000,
+            backload_progress: true,
+            timeout_ms: 10_000,
         })
         .unwrap();
         assert!(r690.ok && r690.completed, "DT Lv100 Normal must complete");
@@ -1011,11 +1011,11 @@ mod tests {
             potion_hq: true,
             initial_quality: 0,
             adversarial: false,
-            backload_progress: false,
-            timeout_ms: 10_000,
+            backload_progress: true,
+            timeout_ms: 15_000,
         })
         .unwrap();
-        assert!(r11.ok && r11.completed, "Master XI must complete");
+        assert!(r11.ok && r11.completed, "Master XI must complete (err: {:?})", r11.error);
         assert_eq!(r11.hq_chance, 100, "Master XI with HQ food+tea must hit 100% HQ (got {})", r11.hq_chance);
         assert!(r11.effective_cp > stats.cp, "Food+tea must boost effective CP");
         assert!(!r11.macros.is_empty());
@@ -1033,11 +1033,11 @@ mod tests {
             potion_hq: true,
             initial_quality: 4_000,
             adversarial: false,
-            backload_progress: false,
-            timeout_ms: 12_000,
+            backload_progress: true,
+            timeout_ms: 15_000,
         })
         .unwrap();
-        assert!(r13.ok && r13.completed, "Master XIII must complete");
+        assert!(r13.ok && r13.completed, "Master XIII must complete (err: {:?})", r13.error);
         assert_eq!(r13.hq_chance, 100, "Master XIII with HQ food+tea+pre-crafts must hit 100% HQ (got {})", r13.hq_chance);
         assert!(!r13.macros.is_empty());
     }

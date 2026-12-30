@@ -749,8 +749,8 @@ final class NativeCraftingCoachWindowController: NSWindowController {
             potionHq: true,
             initialQuality: initQ,
             adversarial: adversarialCheck.state == .on,
-            backloadProgress: false,
-            timeoutMs: 8000
+            backloadProgress: true,
+            timeoutMs: 10000
         )
 
         guard let url = URL(string: "http://127.0.0.1:\(proxyPort)/craft/solve"),
