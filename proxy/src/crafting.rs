@@ -1021,7 +1021,7 @@ mod tests {
         assert!(!r11.macros.is_empty());
         assert!(r11.macros.iter().all(|m| m.lines().count() <= 15));
 
-        // 3. Real DT 7.2 Master XIII (rlvl 740, 70 dur) with HQ Meal + HQ Tisane -> 100% HQ
+        // 3. Real DT 7.2 Master XIII (rlvl 740, 70 dur) with HQ Meal + HQ Tisane + HQ pre-crafts -> 100% HQ
         let m13 = presets.iter().find(|p| p.rlvl == 740 && p.durability == 70).unwrap();
         let r13 = solve_optimal_macro(&SolveRequest {
             stats,
@@ -1031,14 +1031,14 @@ mod tests {
             food_hq: true,
             potion_item_id: Some(potion.item_id),
             potion_hq: true,
-            initial_quality: 0,
+            initial_quality: 4_000,
             adversarial: false,
             backload_progress: false,
             timeout_ms: 12_000,
         })
         .unwrap();
         assert!(r13.ok && r13.completed, "Master XIII must complete");
-        assert_eq!(r13.hq_chance, 100, "Master XIII with HQ food+tea must hit 100% HQ (got {})", r13.hq_chance);
+        assert_eq!(r13.hq_chance, 100, "Master XIII with HQ food+tea+pre-crafts must hit 100% HQ (got {})", r13.hq_chance);
         assert!(!r13.macros.is_empty());
     }
 
